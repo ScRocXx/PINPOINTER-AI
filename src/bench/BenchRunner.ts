@@ -285,5 +285,12 @@ export const startBench = (): (() => void) => {
     const timer = setInterval(() => {
         tick().catch(() => undefined);
     }, POLL_MS);
-    return () => clearInterval(timer);
+    // While a long index runs, tick() is busy: keep status.json current so the laptop sees progress.
+    const statusTimer = setInterval(() => {
+        if (busy) writeStatus().catch(() => undefined);
+    }, STATUS_EVERY_MS);
+    return () => {
+        clearInterval(timer);
+        clearInterval(statusTimer);
+    };
 };
