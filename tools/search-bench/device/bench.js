@@ -126,9 +126,9 @@ const build = () => {
   }
   fs.writeFileSync(flagFile, original.replace('BENCH_BUILD = false', 'BENCH_BUILD = true'));
   try {
-    const gradlew = process.platform === 'win32' ? 'gradlew.bat' : './gradlew';
+    const gradlew = path.join(REPO, 'android', process.platform === 'win32' ? 'gradlew.bat' : 'gradlew'); // full path: cmd may not look in the current folder
     say(`building a bench APK (${abis})…`);
-    const r = spawnSync(gradlew, ['assembleRelease', `-PpinpointerAbis=${abis}`], { cwd: path.join(REPO, 'android'), stdio: 'inherit', shell: process.platform === 'win32' });
+    const r = spawnSync(process.platform === 'win32' ? quote(gradlew) : gradlew, ['assembleRelease', `-PpinpointerAbis=${abis}`], { cwd: path.join(REPO, 'android'), stdio: 'inherit', shell: process.platform === 'win32' });
     if (r.status !== 0) throw new Error('The Android build failed (see above).');
   } finally {
     fs.writeFileSync(flagFile, original);
