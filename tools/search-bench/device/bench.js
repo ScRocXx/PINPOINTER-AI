@@ -317,7 +317,7 @@ const coco = async () => {
     });
   const unzip = file => {
     // tar reads zip files on Windows 10+ and macOS; Linux usually has unzip.
-    const r = spawnSync('tar', ['-xf', file, '-C', dir], { stdio: 'inherit' });
+    const r = spawnSync('tar', ['-xf', path.basename(file)], { cwd: dir, stdio: 'inherit' }); // relative: Git's tar reads "D:" as a host
     if (r.status !== 0) {
       const u = spawnSync('unzip', ['-q', '-o', file, '-d', dir], { stdio: 'inherit' });
       if (u.status !== 0) throw new Error(`Could not unpack ${file}: unpack it into ${dir} by hand.`);
@@ -363,7 +363,7 @@ const main = async () => {
     console.log(fs.readFileSync(__filename, 'utf8').split('/**')[1].split('*/')[0].replace(/^ \* ?/gm, ''));
     process.exit(step ? 1 : 0);
   }
-  if (!OFFLINE.has(step)) check();
+  if (!OFFLINE.has(step) && step !== 'check') check();
   await fn();
 };
 
