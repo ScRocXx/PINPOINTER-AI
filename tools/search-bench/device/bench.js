@@ -214,7 +214,7 @@ const watch = async (doneFile, label, every = 20000) => {
     const s = { ...sample(), status };
     fs.appendFileSync(log, JSON.stringify(s) + '\n');
     const r = status?.ready;
-    const progress = status?.searched != null ? `${status.searched} of ${status.of} searches` : r ? `photos ${JSON.stringify(r.photos ?? r)} · PDFs ${JSON.stringify(r.pdfs ?? '')} · vectors ${status.vectors}` : 'starting';
+    const progress = status?.searched != null ? `${status.searched} of ${status.of} searches` : r ? `photos ${JSON.stringify(r.photos ?? r)} · papers ${JSON.stringify(r.papers ?? r.pdfs ?? '')} · vectors ${status.vectors}` : 'starting';
     process.stdout.write(`\r[bench] ${label}: ${Math.round((Date.now() - t0) / 60000)} min · ${progress} · ${s.pssMb ?? '?'} MB · ${s.batteryC ?? '?'}°C          `);
     if (done) {
       process.stdout.write('\n');
