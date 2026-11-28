@@ -270,7 +270,7 @@ const search = async () => {
 const clean = () => {
   for (const { to, own } of Object.values(PHONE_DIRS)) {
     if (own) sh(`rm -rf ${quote(to)}`, { allowFail: true });
-    else sh(`rm -f ${quote(to)}/d[0-9][0-9][0-9][0-9][0-9]*`, { allowFail: true }); // only the bench's own files
+    else sh(`rm -f ${quote(to)}/d[0-9][0-9][0-9][0-9][0-9].* ${quote(to)}/d[0-9][0-9][0-9][0-9][0-9]_*`, { allowFail: true }); // only the bench's own files (d00042.png, d00042_Bill.pdf), never an own d763462a….jpg
   }
   sh(`rm -rf ${PHONE_BENCH}`, { allowFail: true });
   sh('svc power stayon false', { allowFail: true, quiet: true });
