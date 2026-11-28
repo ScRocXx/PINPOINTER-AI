@@ -9,7 +9,7 @@
  *   node device/sheet.js q00405 p0004 …       chosen searches
  *   node device/sheet.js --kind picture       every search of a kind
  *   node device/sheet.js --worst 20           the 20 searches with most look-alikes
- *   options: --set NAME (searches in out/device/NAME/), --top 24 (shown results), --beyond 8 (nearest left out), --local (read bench
+ *   options: --set NAME (searches in out/device/NAME/), --look (only CLIP's photos, no word matches), --top 24 (shown results), --beyond 8 (nearest left out), --local (read bench
  *            photos from out/device/media instead of the phone; your own photos always come from the phone)
  *
  * Writes out/device/sheets/<qid>.jpg and <qid>.json (number → file). Photos are
@@ -99,7 +99,8 @@ const main = async () => {
     }
     const words = new Set(r.wordIds ?? []);
     const dist = new Map((r.look?.nearest ?? []).map(n => [n.id, n.d]));
-    const shown = (r.ids ?? []).slice(0, TOP).map(id => ({ id, look: !words.has(id), d: dist.get(id) }));
+    // --look: only what CLIP added (word matches can be private papers, and judging is about CLIP).
+    const shown = (r.ids ?? []).map(id => ({ id, look: !words.has(id), d: dist.get(id) })).filter(it => !flag('look') || it.look).slice(0, TOP);
     const shownSet = new Set(r.ids ?? []);
     const beyond = (r.look?.nearest ?? []).filter(n => !shownSet.has(n.id)).slice(0, BEYOND).map(n => ({ id: n.id, look: true, d: n.d, out: true }));
     const items = [...shown, ...beyond].map((it, i) => ({ ...it, n: i + 1, file: localCopy(it.id) }));
