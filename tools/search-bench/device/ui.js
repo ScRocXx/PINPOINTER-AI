@@ -51,7 +51,7 @@ if (cmd === 'list' || cmd === 'small') {
   for (const n of dump()) {
     const w = Math.round((n.x2 - n.x1) / d), h = Math.round((n.y2 - n.y1) / d);
     if (cmd === 'small' ? n.clickable && (w < 48 || h < 48) : label(n) || n.clickable) {
-      console.log(`${n.clickable ? '[tap]' : '     '} ${w}x${h}dp @${(n.x1 + n.x2) >> 1},${(n.y1 + n.y2) >> 1}  ${n.cls}  ${label(n)}`);
+      console.log(`${n.clickable ? '[tap]' : '     '} ${w}x${h}dp @${Math.round((n.x1 + n.x2) / 2)},${Math.round((n.y1 + n.y2) / 2)}  ${n.cls}  ${label(n)}`);
     }
   }
 } else if (cmd === 'tap') {
@@ -61,11 +61,11 @@ if (cmd === 'list' || cmd === 'small') {
     console.error(`nothing on screen says "${argv[1]}"`);
     process.exit(1);
   }
-  adb(['shell', 'input', 'tap', String((n.x1 + n.x2) >> 1), String((n.y1 + n.y2) >> 1)]);
+  adb(['shell', 'input', 'tap', String(Math.round((n.x1 + n.x2) / 2)), String(Math.round((n.y1 + n.y2) / 2))]);
   console.log(`tapped "${label(n)}"`);
 } else if (cmd === 'type') {
   // The phone's shell reads ( ) " ' ; & * etc.: escape them, and spaces are %s for `input text`.
-  adb(['shell', 'input', 'text', argv[1].replace(/([()<>|;&*\\~"'$`?#!\[\]{}])/g, '\\$1').replace(/ /g, '%s')]);
+  adb(['shell', 'input', 'text', argv[1].replace(/([()<>|;&*\\~"'$`?#![\]{}])/g, '\\$1').replace(/ /g, '%s')]);
 } else if (cmd === 'key') {
   adb(['shell', 'input', 'keyevent', `KEYCODE_${argv[1]}`]);
 } else if (cmd === 'shot') {
