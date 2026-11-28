@@ -47,6 +47,8 @@ const docs = fs.existsSync(path.join(corpusDir, 'corpus.jsonl')) ? readJsonl(pat
 const queriesFile = argOf('queries', fs.existsSync(path.join(dir, 'queries.jsonl')) ? path.join(dir, 'queries.jsonl') : path.join(corpusDir, 'queries.jsonl'));
 const queries = readJsonl(queriesFile);
 const results = new Map(readJsonl(resultsFile).map(r => [r.qid, PHASE === 'words' && r.wordIds ? { ...r, ids: r.wordIds, ms: { words: r.ms?.words } } : r]));
+// Your real gallery alone: no result names a test file (even if a test gallery was generated on this computer).
+const ownOnly = ![...results.values()].some(r => (r.ids ?? []).some(id => !id.startsWith('own:')));
 // On a phone, only the test files that were copied on can be found.
 const presentFile = [path.join(dir, 'present.json'), path.join(dir, '..', 'present.json')].find(f => fs.existsSync(f)) ?? path.join(dir, 'present.json');
 const present = fs.existsSync(presentFile) ? new Set(JSON.parse(fs.readFileSync(presentFile, 'utf8'))) : null;
@@ -181,7 +183,7 @@ for (const q of queries) {
     const bench = gotUnique.filter(id => !id.startsWith('own:'));
     // On a run over your real gallery alone, your photos are the only results:
     // any not judged right is a false alarm there.
-    const ownWrong = docs.length === 0 ? gotUnique.filter(id => id.startsWith('own:') && verdicts.get(id) !== true) : [];
+    const ownWrong = docs.length === 0 || ownOnly ? gotUnique.filter(id => id.startsWith('own:') && verdicts.get(id) !== true) : [];
     row.falseAlarm = bench.length > 0 || ownWrong.length > 0;
     row.ownOnly = !row.falseAlarm && gotUnique.length > 0;
   }
