@@ -16,8 +16,12 @@
 import { AppLogger } from '../utils/AppLogger';
 import { getDb, isVecAvailable } from './connection';
 
-/** Bump when the image encoder changes, so old vectors get re-encoded. */
-export const CURRENT_EMBED_MODEL = 'mobileclip2-s0';
+/**
+ * Bump when the image encoder changes, so old vectors get re-encoded.
+ * '-q2': the export that keeps most convolutions FP32 (scripts/export_mobileclip.py,
+ * ~28 MB). Vectors from the older all-INT8 export (~12 MB) were close to noise.
+ */
+export const CURRENT_EMBED_MODEL = 'mobileclip2-s0-q2';
 
 /** A file that failed this many times is left alone until it changes on disk. */
 export const MAX_ATTEMPTS = 3;
