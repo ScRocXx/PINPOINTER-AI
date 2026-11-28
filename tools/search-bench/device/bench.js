@@ -160,9 +160,12 @@ const push = () => {
   }
   // Make sure the gallery (MediaStore) lists every test photo and screenshot.
   const counted = () => {
-    const out = sh(`content query --uri content://media/external/images/media --projection _id --where "_display_name GLOB 'd[0-9][0-9][0-9][0-9][0-9]*'"`, { allowFail: true, quiet: true });
+    // is_pending=0: files copied with adb push can stay "pending", and apps never see those.
+    const out = sh(`content query --uri content://media/external/images/media --projection _id --where "is_pending=0 AND _display_name GLOB 'd[0-9][0-9][0-9][0-9][0-9][._]*'"`, { allowFail: true, quiet: true });
     return out.split('\n').filter(l => l.startsWith('Row:')).length;
   };
+  // A full media scan settles the files adb push left pending (Android 11+); the per-file broadcast below is the fallback.
+  sh('content call --uri content://media/none --method scan_volume --arg external_primary', { allowFail: true, quiet: true });
   let n = counted();
   if (n < images) {
     say(`the gallery lists ${n} of ${images}; asking Android to scan the new files…`);
