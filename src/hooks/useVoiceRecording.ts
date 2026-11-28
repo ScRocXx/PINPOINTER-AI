@@ -11,6 +11,7 @@ import {
 import { AppLogger } from '../utils/AppLogger';
 import { tNow } from '../i18n/current';
 import { createSilenceDetector, subscribeMicLevel } from '../utils/MicLevel';
+import { cleanTranscript } from '../utils/SpeechTranscript';
 import { ensureSpeechModel, isSpeechModelReady, noteVoiceSearchUsed, type VoiceLanguage } from '../services/SpeechModel';
 import { useStrings } from '../i18n/LanguageContext';
 
@@ -132,9 +133,9 @@ export const useVoiceRecording = (onTranscription: (text: string) => void) => {
                 discardRef.current = false;
                 return;
             }
-            const text = event?.value?.[0] || '';
-            if (text.trim()) {
-                onTranscription(text.trim());
+            const text = cleanTranscript(event?.value?.[0] || '');
+            if (text) {
+                onTranscription(text);
             }
         });
 
