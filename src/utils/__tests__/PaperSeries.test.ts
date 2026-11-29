@@ -135,14 +135,20 @@ describe('seriesKey', () => {
 describe('newestFirst', () => {
   const bses = (month: number) => paper(`BSES Consumer No: 150123456 Bill Date: 05/${month}/2025`);
 
-  test('the newest of each series first, then the older ones', () => {
+  test('the newest of each series first, then papers of no series, then the older ones', () => {
     const aug = bses(8);
     const sep = bses(9);
     const oct = bses(10);
     const policy = paper('Star Health Policy No. 1122334455 Issue Date 10/03/2025');
     const receipt = paper('Receipt', { takenAt: at(2025, 7, 1) });
     const order = newestFirst([aug, policy, oct, receipt, sep], NOW).map(d => d.id);
-    expect(order).toEqual([oct, receipt, policy, sep, aug].map(d => d.id));
+    expect(order).toEqual([oct, policy, receipt, sep, aug].map(d => d.id));
+  });
+
+  test('a chat that mentions the bill never comes before the latest bill (phone: "Ramesh | Bijli ka bill bhar diya?" came first)', () => {
+    const oct = bses(10);
+    const chat = paper('Ramesh Bijli ka bill bhar diya? Reached safely', { takenAt: at(2025, 11, 20) });
+    expect(newestFirst([chat, oct], NOW)[0].id).toBe(oct.id);
   });
 
   test('two connections: each one\'s latest bill leads', () => {

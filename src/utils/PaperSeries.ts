@@ -203,6 +203,10 @@ export const newestFirst = (docs: ReadonlyArray<DocumentRecord>, now: number = D
         const best = newest.get(d.series);
         if (best === undefined || d.when > dated[best].when) newest.set(d.series, d.i);
     }
-    const head = (d: { i: number; series: string | null }): number => (!d.series || newest.get(d.series) === d.i ? 0 : 1);
+    // The newest of each series (the bills, policies… asked for) first, then papers of no series (a chat
+    // that mentions the bill), then older bills. Mixing the first two by date let a chat whose OCR held a
+    // recent-looking date come first on the phone.
+    const head = (d: { i: number; series: string | null }): number =>
+        !d.series ? 1 : newest.get(d.series) === d.i ? 0 : 2;
     return [...dated].sort((a, b) => head(a) - head(b) || b.when - a.when || a.i - b.i).map(d => d.doc);
 };
