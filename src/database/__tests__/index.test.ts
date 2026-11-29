@@ -45,6 +45,8 @@ const EXPECTED_EXPORTS = [
   'listContentAfter',
   'updateDocumentContent',
   'setTakenAt',
+  'NO_TEXT',
+  'isNoTextRow',
   'setFingerprint',
   'findTwin',
   'fingerprintsFor',
