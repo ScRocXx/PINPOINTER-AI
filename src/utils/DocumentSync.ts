@@ -26,6 +26,17 @@ export type DocumentSyncResult =
  * folders skipped). Returns null when nothing was found, which on Android
  * usually means scoped storage blocked the scan.
  */
+/**
+ * WhatsApp's received documents (Android 11+ keeps them under Android/media;
+ * older installs under /WhatsApp), and WhatsApp Business'. Readable with
+ * All files access. FINDINGS 3: PDFs sent on WhatsApp were never found.
+ */
+export const WHATSAPP_DIRS = [
+    'Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents',
+    'WhatsApp/Media/WhatsApp Documents',
+    'Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Documents',
+];
+
 export const scanForPDFs = async (): Promise<RNFS.ReadDirItem[] | null> => {
     const pdfFiles: RNFS.ReadDirItem[] = [];
 
@@ -49,8 +60,9 @@ export const scanForPDFs = async (): Promise<RNFS.ReadDirItem[] | null> => {
 
     // Target standard user-accessible directories
     const targetDirs = Platform.OS === 'android'
-        // + copies of PDFs from picked folders, picked files and Share
-        ? [RNFS.DownloadDirectoryPath, `${RNFS.ExternalStorageDirectoryPath}/Documents`, ...(await prepareImportedPdfs())]
+        // + WhatsApp's received documents (where most papers arrive in India), then
+        // copies of PDFs from picked folders, picked files and Share
+        ? [RNFS.DownloadDirectoryPath, `${RNFS.ExternalStorageDirectoryPath}/Documents`, ...WHATSAPP_DIRS.map(d => `${RNFS.ExternalStorageDirectoryPath}/${d}`), ...(await prepareImportedPdfs())]
         : [RNFS.DocumentDirectoryPath];
 
     for (const dir of targetDirs) {

@@ -76,7 +76,8 @@ export const PdfFoldersScreen: React.FC = () => {
             <SectionHeader title={t('folders.onPhone')} />
             <Card flush style={styles.gutter}>
               <ListRow icon="folder" title={t('folders.downloads')} trailing={status} testID="folders-downloads" />
-              <ListRow icon="folder" title={t('folders.documents')} trailing={status} last testID="folders-documents" />
+              <ListRow icon="folder" title={t('folders.documents')} trailing={status} testID="folders-documents" />
+              <ListRow icon="folder" title={t('folders.whatsapp')} trailing={status} last testID="folders-whatsapp" />
             </Card>
             {allowIsMain ? (
               <Card style={[styles.gutter, styles.allow]} testID="folders-allow-card">
