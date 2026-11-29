@@ -156,8 +156,8 @@ describe('buildSearchTail — OCR-tolerant keys', () => {
         expect(tokens.some(x => x.startsWith('qj'))).toBe(true);
     });
 
-    it('is at version 4 (bump it with every change to the tail)', () => {
-        expect(version).toBe(4);
+    it('is at version 5 (bump it with every change to the tail)', () => {
+        expect(version).toBe(5);
     });
 });
 
@@ -167,5 +167,22 @@ describe('searchWords — question words', () => {
         expect(words('bijli bill kitna')).toEqual(['bijli', 'bill']);
         expect(words('policy kab tak')).toEqual(['policy']);
         expect(words('बिल कितना')).toEqual(['बिल']);
+    });
+});
+
+describe('searchWords — "card" and "pdf" name the kind of paper, not its words (FINDINGS 4)', () => {
+    const { searchWords: words } = jest.requireActual('../SearchKeys');
+
+    it('drops the kind word after a word that names the thing', () => {
+        expect(words('pan card')).toEqual(['pan']);
+        expect(words('रमेश का पैन कार्ड')).toEqual(['रमेश', 'पैन']);
+        expect(words('rajesh wedding card')).toEqual(['rajesh', 'wedding']);
+        expect(words('bses bill pdf')).toEqual(['bses', 'bill']);
+    });
+
+    it('keeps it when nothing before it names a thing', () => {
+        expect(words('card')).toEqual(['card']);
+        expect(words('credit card')).toEqual(['credit', 'card']);
+        expect(words('pooja ka aasdhar card')).toEqual(['pooja', 'aasdhar', 'card']);
     });
 });

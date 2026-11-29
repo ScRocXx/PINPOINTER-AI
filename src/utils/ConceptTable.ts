@@ -34,8 +34,8 @@ export interface Concept {
 export const CONCEPTS: Concept[] = [
     // ── IDs and government documents ─────────────────────────────────────
     { id: 'aadhaar', clip: 'aadhaar identity card', words: ['aadhaar', 'aadhar', 'uidai', 'आधार'] },
-    { id: 'pancard', clip: 'pan card', words: ['pancard', 'पैन', 'पैनकार्ड'] },
-    { id: 'voterid', clip: 'voter id card', words: ['voter', 'epic', 'मतदाता', 'वोटर'] },
+    { id: 'pancard', clip: 'pan card', words: ['pancard', 'pan', 'पैन', 'पैनकार्ड', 'आयकर'] },
+    { id: 'voterid', clip: 'voter id card', words: ['voter', 'epic', 'election', 'elector', 'मतदाता', 'वोटर', 'निर्वाचन', 'निर्वाचक'] },
     { id: 'licence', clip: 'driving licence card', words: ['licence', 'license', 'driving', 'लाइसेंस', 'ड्राइविंग'] },
     { id: 'passport', clip: 'passport', words: ['passport', 'पासपोर्ट'] },
     { id: 'ration', clip: 'ration card', words: ['ration', 'राशन'] },
@@ -60,7 +60,7 @@ export const CONCEPTS: Concept[] = [
     { id: 'insurance', clip: 'insurance policy', words: ['insurance', 'policy', 'बीमा', 'bima', 'beema'] },
     { id: 'property', clip: 'property papers', words: ['property', 'deed', 'registry', 'जमीन', 'ज़मीन', 'मकान', 'रजिस्ट्री', 'zameen', 'makaan'] },
     { id: 'rent', clip: 'rent agreement', words: ['rent', 'किराया', 'kiraya'] },
-    { id: 'ticket', clip: 'travel ticket', words: ['ticket', 'pnr', 'irctc', 'टिकट', 'tikat'] },
+    { id: 'ticket', clip: 'travel ticket', words: ['ticket', 'pnr', 'irctc', 'boarding', 'टिकट', 'tikat'] },
     { id: 'train', clip: 'train ticket', words: ['train', 'railway', 'रेल', 'ट्रेन'] },
 
     // ── Health ───────────────────────────────────────────────────────────
@@ -77,7 +77,7 @@ export const CONCEPTS: Concept[] = [
     { id: 'grandmother', clip: 'grandmother', words: ['grandmother', 'grandma', 'दादी', 'नानी', 'आजी', 'dadi', 'nani'] },
     { id: 'grandfather', clip: 'grandfather', words: ['grandfather', 'grandpa', 'दादा', 'नाना', 'आजोबा', 'dada', 'nana'] },
     { id: 'child', clip: 'child', words: ['child', 'children', 'baby', 'kid', 'son', 'daughter', 'बच्चा', 'बच्चे', 'बेटा', 'बेटी', 'bachcha', 'beta', 'beti'] },
-    { id: 'wedding', clip: 'wedding', words: ['wedding', 'marriage', 'शादी', 'विवाह', 'shaadi', 'vivah'] },
+    { id: 'wedding', clip: 'wedding', words: ['wedding', 'marriage', 'invitation', 'weds', 'शादी', 'विवाह', 'shaadi', 'vivah'] },
     { id: 'temple', clip: 'temple', words: ['temple', 'मंदिर', 'mandir', 'கோவில்', 'గుడి'] },
     { id: 'festival', clip: 'festival celebration', words: ['festival', 'puja', 'pooja', 'त्योहार', 'पूजा', 'tyohar'] },
     { id: 'diwali', clip: 'diwali lamps', words: ['diwali', 'deepavali', 'दिवाली', 'दीवाली', 'दीपावली'] },

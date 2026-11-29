@@ -107,9 +107,10 @@ describe('searchDocuments — FTS5 path', () => {
     expect(paths(searchDocuments('licence'))).toEqual(['/docs/dl.pdf']);
   });
 
-  test('multi-word query AND-matches: doc with both words wins, partial doc excluded', () => {
-    // /docs/notes.pdf has "aadhaar" but not "card"
-    expect(paths(searchDocuments('aadhaar card'))).toEqual(['/docs/aadhaar.pdf']);
+  test('"card" after a word that names the paper is not required; the card itself comes first', () => {
+    // /docs/notes.pdf has "aadhaar" but not "card". Papers rarely print "card" (FINDINGS 4: a PAN card
+    // says "Permanent Account Number"), so "aadhaar card" means the Aadhaar paper, ranked first.
+    expect(searchDocuments('aadhaar card').map(d => d.filePath)).toEqual(['/docs/aadhaar.pdf', '/docs/notes.pdf']);
   });
 
   test('matching is case-insensitive', () => {
@@ -306,9 +307,9 @@ describe('searchDocumentsAsync — photos that look like the query', () => {
     expect(paths(await searchDocumentsAsync('trip', QUERY))).toEqual(['/photos/goa.jpg', lookOnly]);
   });
 
-  test('every word must match, with or without a query vector', async () => {
-    // /docs/notes.pdf has "aadhaar" but not "card": one matching word is not enough.
-    expect(paths(await searchDocumentsAsync('aadhaar card', QUERY))).toEqual(['/docs/aadhaar.pdf']);
+  test('the word results lead, with or without a query vector', async () => {
+    // "card" after "aadhaar" is not required (FINDINGS 4); the Aadhaar paper still comes first.
+    expect((await searchDocumentsAsync('aadhaar card', QUERY))[0].filePath).toBe('/docs/aadhaar.pdf');
   });
 });
 

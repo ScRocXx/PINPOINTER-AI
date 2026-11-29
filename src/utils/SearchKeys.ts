@@ -34,9 +34,10 @@ export const visibleContent = (content: string | null | undefined): string => {
  * tail in the background (utils/SearchRekey.ts). 2: OCR-tolerant keys.
  * 3: the Hindi gloss and Soundex codes moved from the visible text into the
  * tail (withSearchTail takes them out of old rows' text). 4: photo-subject
- * concepts (dog, cat, cow, bird, river, mountain, friends, sweets).
+ * concepts (dog, cat, cow, bird, river, mountain, friends, sweets). 5: words papers
+ * print instead of their kind (आयकर, निर्वाचन, election, invitation, boarding).
  */
-export const SEARCH_KEYS_VERSION = 4;
+export const SEARCH_KEYS_VERSION = 5;
 
 /** Hinglish and English words for the Devanagari in `text` ("कमल" → kamal, lotus, flower). */
 const glossWords = (text: string): string[] =>
@@ -166,6 +167,14 @@ const PICTURE_WORDS = new Set([
 const OF_WORDS = new Set(['of', 'ki', 'ka', 'ke', 'की', 'का', 'के']);
 
 /**
+ * Words that name the kind of paper, not what it says: a PAN card prints
+ * "Permanent Account Number", a wedding card "Wedding Invitation", never
+ * "card"; PDFs never contain "pdf". Left out when another word of the query
+ * already names the thing ("pan card", "शादी का कार्ड"); kept on their own.
+ */
+const KIND_WORDS = new Set(['card', 'cards', 'कार्ड', 'pdf', 'pdfs']);
+
+/**
  * The words of a query that must be found in a document's text: queryWords
  * without filler ("of", "the", "ki") and without a picture word that only
  * asks for a photo ("photo of biryani", "biryani ki photo" → biryani).
@@ -180,6 +189,12 @@ export const searchWords = (query: string): string[] => {
         PICTURE_WORDS.has(lower[i]) && (OF_WORDS.has(lower[i + 1]) || OF_WORDS.has(lower[i - 1]));
     const notFiller = all.filter((_, i) => !FILLER_WORDS.has(lower[i]));
     const kept = all.filter((_, i) => !FILLER_WORDS.has(lower[i]) && !asksForPhoto(i));
+    // "pan card", "शादी का कार्ड": the word just before the kind word names the thing. ("pooja ka aasdhar
+    // card" keeps "card": Pooja is a name there, and "aasdhar" names nothing yet.)
+    const withoutKind = kept.filter(
+        (w, i) => !(KIND_WORDS.has(w.toLowerCase()) && i > 0 && conceptsForWord(kept[i - 1]).length > 0),
+    );
+    if (withoutKind.length > 0) return withoutKind;
     if (kept.length > 0) return kept;
     return notFiller.length > 0 ? notFiller : all;
 };
