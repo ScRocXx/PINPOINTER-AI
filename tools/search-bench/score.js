@@ -114,6 +114,8 @@ const quantile = (xs, p) => {
 };
 
 const SWEEP = [0.04, 0.06, 0.08, 0.1, 0.12, 0.13, 0.14, 0.15, 0.16, 0.18, 0.2, 0.24];
+// The app's own cutoff, read from src/database/vectors.ts so the "(now)" row stays right.
+const APP_GAP = Number((fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'database', 'vectors.ts'), 'utf8').match(/STAND_OUT_GAP = ([0-9.]+)/) || [])[1]);
 const rows = [];
 for (const q of queries) {
   const r = results.get(q.qid);
@@ -354,11 +356,11 @@ const md = [
         '|---|---|---|---|---|---|---|---|',
         ...clipSummary.groups.map(g => `| ${g.name} | ${g.searches} | ${g.encoded} | ${g.withAdded} | ${g.addedPerSearch} (${g.addedMax}) | ${cell(g.rightPct)}% | ${g.wrongInTop10PerSearch} | ${g.pushedDown} |`),
         '',
-        `Other cutoffs, from the recorded distances (the app uses STAND_OUT_GAP = 0.12; larger = stricter):`,
+        `Other cutoffs, from the recorded distances (the app uses STAND_OUT_GAP = ${APP_GAP}; larger = stricter):`,
         '',
         '| Gap | Should find nothing: searches with any look-alike | Paper searches: look-alikes kept / wrong, per search | Picture searches: precision / recall |',
         '|---|---|---|---|',
-        ...clipSummary.sweep.map(w => `| ${w.gap}${w.gap === 0.12 ? ' (now)' : ''} | ${w.nothingWithAny} of ${w.nothingN} | ${cell(w.paperKept)} / ${cell(w.paperWrong)} | ${cell(w.picturePrecision)}% / ${cell(w.pictureRecall)}% |`),
+        ...clipSummary.sweep.map(w => `| ${w.gap}${w.gap === APP_GAP ? ' (now)' : ''} | ${w.nothingWithAny} of ${w.nothingN} | ${cell(w.paperKept)} / ${cell(w.paperWrong)} | ${cell(w.picturePrecision)}% / ${cell(w.pictureRecall)}% |`),
         '',
         '**Most wrong look-alikes**',
         '',
