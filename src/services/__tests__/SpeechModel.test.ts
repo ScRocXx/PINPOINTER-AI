@@ -10,6 +10,7 @@ jest.mock('../../utils/AppLogger', () => ({
 }));
 
 import {
+  SPEECH_IDLE_UNLOAD_MS,
   VOICE_USED_KEY,
   __resetSpeechModel,
   ensureSpeechModel,
@@ -75,6 +76,39 @@ describe('ensureSpeechModel', () => {
     subscribeSpeechModel(listener)();
     await ensureSpeechModel();
     expect(listener).not.toHaveBeenCalled();
+  });
+});
+
+describe('idle unload (Whisper held ~530 MB for good on the phone run)', () => {
+  const releaseSTT = NativeModules.SherpaOnnxModule.releaseSTT as jest.Mock;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    releaseSTT.mockClear();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('frees the model after SPEECH_IDLE_UNLOAD_MS without voice search, and loads it again on the next tap', async () => {
+    await ensureSpeechModel('en');
+    jest.advanceTimersByTime(SPEECH_IDLE_UNLOAD_MS - 1000);
+    expect(releaseSTT).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1000);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(releaseSTT).toHaveBeenCalledTimes(1);
+    expect(getSpeechModelState()).toBe('idle');
+    expect(isSpeechModelReady('en')).toBe(false);
+
+    await ensureSpeechModel('en');
+    expect(initSTT).toHaveBeenCalledTimes(2);
+  });
+
+  it('each use restarts the countdown', async () => {
+    await ensureSpeechModel('en');
+    jest.advanceTimersByTime(SPEECH_IDLE_UNLOAD_MS - 1000);
+    await ensureSpeechModel('en');
+    jest.advanceTimersByTime(SPEECH_IDLE_UNLOAD_MS - 1000);
+    expect(releaseSTT).not.toHaveBeenCalled();
   });
 });
 
@@ -160,3 +194,6 @@ describe('the app language picks the model', () => {
     expect(initSTT).toHaveBeenCalledWith('hi');
   });
 });
+
+// The speech model's idle-unload timer would keep Jest alive for 5 minutes.
+afterAll(() => jest.requireActual('../SpeechModel').__resetSpeechModel?.());

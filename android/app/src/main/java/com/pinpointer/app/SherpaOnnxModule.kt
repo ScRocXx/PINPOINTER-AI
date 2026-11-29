@@ -157,6 +157,21 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
         }
     }
 
+    /**
+     * Frees the loaded speech model (Whisper is ~530 MB of RAM once loaded) unless
+     * a recording is running. Resolves true when nothing is loaded afterwards.
+     * JS calls it after a few idle minutes (services/SpeechModel.ts).
+     */
+    @ReactMethod
+    fun releaseSTT(promise: Promise) {
+        thread {
+            synchronized(modelLock) {
+                if (!isRecording) releaseModels()
+            }
+            promise.resolve(!isSTTReady)
+        }
+    }
+
     /** Frees whichever model is loaded. Call with modelLock held. */
     private fun releaseModels() {
         isSTTReady = false

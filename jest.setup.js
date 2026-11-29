@@ -42,6 +42,7 @@ Object.assign(NativeModules, {
     stopRecognition: jest.fn(async () => ({ text: '' })),
     cancelRecognition: jest.fn(async () => true),
     setHotwords: jest.fn(async (own, builtIn) => own.length + (builtIn ? builtIn.length : 0)),
+    releaseSTT: jest.fn(async () => true),
   },
   StorageModule: {
     openPDF: jest.fn(),

@@ -101,3 +101,6 @@ describe('ModelServiceProvider', () => {
     expect(screen.getByTestId('probe').props.children).toBe('off:false');
   });
 });
+
+// The speech model's idle-unload timer would keep Jest alive for 5 minutes.
+afterAll(() => jest.requireActual('../SpeechModel').__resetSpeechModel?.());

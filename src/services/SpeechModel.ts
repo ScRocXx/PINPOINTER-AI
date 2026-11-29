@@ -31,6 +31,34 @@ export type VoiceLanguage = 'en' | 'hi';
 /** Set once this person has used voice search. */
 export const VOICE_USED_KEY = 'pinpointer.voice.used';
 
+/**
+ * The model is freed after this long without voice search: Whisper took the
+ * app from 621 MB to 1,151 MB on a phone and never gave it back. The next tap
+ * on the mic loads it again (about 4 s, "Getting voice search ready…").
+ */
+export const SPEECH_IDLE_UNLOAD_MS = 5 * 60 * 1000;
+let idleTimer: ReturnType<typeof setTimeout> | null = null;
+
+const unloadIdle = async () => {
+  idleTimer = null;
+  if (state !== 'ready' || loading) return;
+  try {
+    const freed = await NativeModules.SherpaOnnxModule.releaseSTT?.();
+    if (freed === false) return; // recording: try again after the next use
+    loadedLang = null;
+    setState('idle');
+    AppLogger.info('SpeechModel', 'Speech model freed after 5 minutes without voice search');
+  } catch (e) {
+    AppLogger.warn('SpeechModel', 'Speech model unload failed', e);
+  }
+};
+
+/** Voice search just used the model: restart the idle countdown. */
+const noteSpeechUsed = () => {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = setTimeout(unloadIdle, SPEECH_IDLE_UNLOAD_MS);
+};
+
 let state: SpeechModelState = 'idle';
 let loading: Promise<boolean> | null = null;
 /** The language of the loaded model, and of the one loading. */
@@ -70,6 +98,7 @@ export const subscribeSpeechModel = (listener: (state: SpeechModelState) => void
  */
 export const ensureSpeechModel = (lang: VoiceLanguage = 'en'): Promise<boolean> => {
   if (isSpeechModelReady(lang)) {
+    noteSpeechUsed();
     if (lang === 'hi') refreshHotwordsIfStale();
     return Promise.resolve(true);
   }
@@ -86,6 +115,7 @@ export const ensureSpeechModel = (lang: VoiceLanguage = 'en'): Promise<boolean> 
       await NativeModules.SherpaOnnxModule.initSTT(lang);
       loadedLang = lang;
       setState('ready');
+      noteSpeechUsed();
       if (lang === 'hi') refreshHotwordsIfStale();
       return true;
     } catch (error) {
@@ -127,6 +157,8 @@ export const warmUpForVoiceUsers = async (lang: VoiceLanguage = 'en'): Promise<b
 
 /** @internal Test helper. */
 export const __resetSpeechModel = () => {
+  if (idleTimer) clearTimeout(idleTimer);
+  idleTimer = null;
   state = 'idle';
   loading = null;
   loadedLang = null;

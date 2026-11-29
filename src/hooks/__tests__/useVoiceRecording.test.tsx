@@ -870,3 +870,6 @@ describe('useVoiceRecording — unmount safety', () => {
         }
     });
 });
+
+// The speech model's idle-unload timer would keep Jest alive for 5 minutes.
+afterAll(() => jest.requireActual('../../services/SpeechModel').__resetSpeechModel?.());
