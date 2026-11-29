@@ -60,3 +60,33 @@ describe('clipTextForQuery', () => {
         expect(clipTextForQuery('sunset beach', ['sunset', 'beach'])).toBe('sunset beach');
     });
 });
+
+describe('photo subjects in Hindi and Hinglish (bench: "kutta" reached CLIP as-is and found a shrine)', () => {
+    it.each([
+        ['kutta', 'dog'], ['कुत्ता', 'dog'], ['dog', 'dog'],
+        ['billi', 'cat'], ['बिल्ली', 'cat'],
+        ['gaay', 'cow'], ['गाय', 'cow'],
+        ['chidiya', 'bird'], ['चिड़िया', 'bird'],
+        ['nadi', 'river'], ['नदी', 'river'],
+        ['pahad', 'mountain'], ['पहाड़', 'mountain'],
+        ['dost', 'friends'], ['दोस्त', 'friends'],
+        ['mithai', 'sweets'], ['मिठाई', 'sweets'],
+    ])('%s means %s', (word, id) => {
+        expect(conceptsForWord(word)).toContain(id);
+    });
+
+    it('CLIP sees English for them', () => {
+        expect(clipTextForQuery('kutta', ['kutta'])).toBe('dog');
+        expect(clipTextForQuery('कुत्ता', ['कुत्ता'])).toBe('dog');
+        expect(clipTextForQuery('nadi', ['nadi'])).toBe('river');
+    });
+
+    it('no new concept swallows a common paper word by sound', () => {
+        for (const w of ['bill', 'bills', 'gas', 'date', 'note', 'post', 'nadi', 'paid', 'pahadganj']) {
+            const ids = conceptsForWord(w);
+            if (w !== 'nadi') expect(ids).not.toEqual(expect.arrayContaining(['cat']));
+            expect(ids.filter(id => ['dog', 'cat', 'cow', 'bird', 'friends', 'sweets'].includes(id) && w !== 'nadi')).toEqual([]);
+        }
+        expect(conceptsForWord('bill')).not.toContain('cat');
+    });
+});

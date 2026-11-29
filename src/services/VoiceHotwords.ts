@@ -62,7 +62,7 @@ export const seedHotwords = (): string[] => {
   const out: string[] = [];
   const spellings = new Set<string>();
   const keys = new Set<string>();
-  for (const raw of [...CONCEPTS.flatMap(c => c.words), ...LOANWORDS, ...festivalNames()]) {
+  for (const raw of [...CONCEPTS.filter(c => c.hotword !== false).flatMap(c => c.words), ...LOANWORDS, ...festivalNames()]) {
     const word = raw.normalize('NFC');
     if (!DEVANAGARI_WORD.test(word)) continue;
     const spelling = plainSpelling(word);

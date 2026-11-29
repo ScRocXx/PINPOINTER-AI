@@ -24,6 +24,11 @@ export interface Concept {
     clip: string;
     /** Words in any script and spelling that mean this concept. */
     words: string[];
+    /**
+     * false: everyday words the Hindi speech model already hears right; kept out
+     * of the built-in voice hotwords (services/VoiceHotwords), which have a cap.
+     */
+    hotword?: false;
 }
 
 export const CONCEPTS: Concept[] = [
@@ -85,6 +90,16 @@ export const CONCEPTS: Concept[] = [
     { id: 'letter', clip: 'a letter', words: ['letter', 'पत्र', 'चिट्ठी', 'chitthi'] },
     { id: 'flower', clip: 'flower', words: ['flower', 'फूल', 'phool', 'ফুল', 'பூ'] },
     { id: 'tree', clip: 'tree', words: ['tree', 'पेड़', 'ped'] },
+
+    // ── What photos show (the phone bench sent "kutta" to CLIP as-is) ────
+    { id: 'dog', clip: 'dog', words: ['dog', 'dogs', 'puppy', 'कुत्ता', 'कुत्ते', 'kutta', 'kutte'], hotword: false },
+    { id: 'cat', clip: 'cat', words: ['cat', 'cats', 'kitten', 'बिल्ली', 'billi'], hotword: false },
+    { id: 'cow', clip: 'cow', words: ['cow', 'cows', 'गाय', 'gaay'], hotword: false },
+    { id: 'bird', clip: 'bird', words: ['bird', 'birds', 'पक्षी', 'चिड़िया', 'chidiya', 'pakshi'], hotword: false },
+    { id: 'river', clip: 'river', words: ['river', 'नदी', 'nadi'], hotword: false },
+    { id: 'mountain', clip: 'mountain', words: ['mountain', 'mountains', 'hill', 'पहाड़', 'pahad', 'pahar'], hotword: false },
+    { id: 'friends', clip: 'friends', words: ['friend', 'friends', 'दोस्त', 'dost'], hotword: false },
+    { id: 'sweets', clip: 'indian sweets', words: ['sweets', 'मिठाई', 'mithai'], hotword: false },
 ];
 
 /**
@@ -99,6 +114,7 @@ const HINGLISH = new Set([
     'parivar', 'pariwar', 'aai', 'maa', 'pita', 'babuji', 'dadi', 'nani', 'dada', 'nana',
     'bachcha', 'beta', 'beti', 'shaadi', 'vivah', 'mandir', 'tyohar', 'ghar', 'khana',
     'gaadi', 'gadi', 'tasveer', 'chitthi', 'phool', 'ped',
+    'kutta', 'kutte', 'billi', 'gaay', 'chidiya', 'pakshi', 'nadi', 'pahad', 'pahar', 'dost', 'mithai',
 ]);
 
 /** Token prefix for concept ids in the search index. */

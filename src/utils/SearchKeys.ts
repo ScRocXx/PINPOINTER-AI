@@ -33,9 +33,10 @@ export const visibleContent = (content: string | null | undefined): string => {
  * Bump when buildSearchTail() changes, so rows indexed before get the new
  * tail in the background (utils/SearchRekey.ts). 2: OCR-tolerant keys.
  * 3: the Hindi gloss and Soundex codes moved from the visible text into the
- * tail (withSearchTail takes them out of old rows' text).
+ * tail (withSearchTail takes them out of old rows' text). 4: photo-subject
+ * concepts (dog, cat, cow, bird, river, mountain, friends, sweets).
  */
-export const SEARCH_KEYS_VERSION = 3;
+export const SEARCH_KEYS_VERSION = 4;
 
 /** Hinglish and English words for the Devanagari in `text` ("कमल" → kamal, lotus, flower). */
 const glossWords = (text: string): string[] =>

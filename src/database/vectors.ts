@@ -22,9 +22,13 @@ import { CURRENT_EMBED_MODEL, MAX_ATTEMPTS } from './fileState';
 // and recall for real words at or above the old limit. A percentile, not the
 // average, so a gallery where most photos match (say, mostly family photos)
 // still finds them.
-// Tune STAND_OUT_GAP on a phone: larger = stricter, fewer look-alikes.
+// Tuned on a phone (bench 2026-11-29, 7,866 real photos, 744 judged look-alikes):
+// 0.12 kept 76.5% right with 5 of 14 nonsense searches getting photos; 0.13 is the
+// smallest gap past 80% right (80.8%, 70% of the right photos kept, 3 of 14
+// nonsense, one of them a real giraffe); 0.14 gave 86% but kept only 61%.
+// Larger = stricter, fewer look-alikes. Keyboard mash is stopped before CLIP instead.
 export const FAR_PERCENTILE = 0.9;
-export const STAND_OUT_GAP = 0.12;
+export const STAND_OUT_GAP = 0.13;
 
 /** Below this many photos a percentile means little; use the fixed limit. */
 export const MIN_PHOTOS_FOR_STAND_OUT = 20;

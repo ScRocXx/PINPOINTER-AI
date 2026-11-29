@@ -156,8 +156,8 @@ describe('buildSearchTail — OCR-tolerant keys', () => {
         expect(tokens.some(x => x.startsWith('qj'))).toBe(true);
     });
 
-    it('is at version 3 (bump it with every change to the tail)', () => {
-        expect(version).toBe(3);
+    it('is at version 4 (bump it with every change to the tail)', () => {
+        expect(version).toBe(4);
     });
 });
 
