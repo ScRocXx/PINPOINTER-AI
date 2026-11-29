@@ -19,8 +19,6 @@ export {
   listContentAfter,
   updateDocumentContent,
   setTakenAt,
-  NO_TEXT,
-  isNoTextRow,
 } from './documents';
 export { indexEmbedding, hasEmbedding, getEmbedding, getEmbeddingCount, getImagesMissingEmbeddings } from './vectors';
 export type { MissingEmbedding } from './vectors';

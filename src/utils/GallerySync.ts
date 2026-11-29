@@ -3,8 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
     indexDocument, beginTransaction, commitTransaction, rollbackTransaction, indexEmbedding,
     getImagesMissingEmbeddings, getDocumentId, noteFileSeen, markOcrDone, markEmbedDone, markStageFailed,
-    setFingerprint, findTwin, getDocumentByPath, getEmbedding, getFileState, NO_TEXT,
+    setFingerprint, findTwin, getDocumentByPath, getEmbedding, getFileState,
 } from '../database';
+import { NO_TEXT } from '../database/documents';
 import { CURRENT_EMBED_MODEL } from '../database/fileState';
 import { fingerprintOf } from './Duplicates';
 import { encodeImage } from '../services/EmbeddingService';
