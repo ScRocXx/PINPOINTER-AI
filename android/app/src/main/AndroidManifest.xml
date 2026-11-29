@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Nothing leaves the phone: ML Kit and other libraries merge INTERNET in (ML Kit
+         sends usage logs with it; the phone bench measured ~86 KB sent in a week).
+         Removed here; src/debug/AndroidManifest.xml puts it back for Metro. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <!-- Photos and files up to Android 12. Android 13+ ignores these, so cap them. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
