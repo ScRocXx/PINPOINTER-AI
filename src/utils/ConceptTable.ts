@@ -205,6 +205,8 @@ export const conceptsForText = (words: string[]): string[] => {
  *  - A Home collection's name ("स्क्रीनशॉट", "ID cards") becomes that
  *    collection's English phrase.
  */
+const CLIP_FILLER = new Set(['a', 'an', 'the', 'or', 'and', 'of']);
+
 export const clipTextForQuery = (query: string, words: string[]): string | null => {
     const collection = collectionForQuery(query);
     if (collection) return collection.clip;
@@ -221,6 +223,15 @@ export const clipTextForQuery = (query: string, words: string[]): string | null 
             parts.push(w);
         }
     }
-    const text = [...new Set(parts)].join(' ').trim();
+    // A phrase whose words are already said is left out ("bijli bill" → "electricity bill", not "… bill bill").
+    const said = new Set<string>();
+    const kept: string[] = [];
+    for (const part of parts) {
+        const words = part.toLowerCase().split(/\s+/).filter(w => w && !CLIP_FILLER.has(w));
+        if (words.length > 0 && words.every(w => said.has(w))) continue;
+        words.forEach(w => said.add(w));
+        kept.push(part);
+    }
+    const text = kept.join(' ').trim();
     return text.length > 0 ? text : query.trim() && !containsIndic(query) ? query.trim() : null;
 };

@@ -43,7 +43,7 @@ describe('conceptsForText', () => {
 
 describe('clipTextForQuery', () => {
     it('turns Hindi words into English phrases', () => {
-        expect(clipTextForQuery('बिजली बिल', ['बिजली', 'बिल'])).toBe('electricity bill a bill');
+        expect(clipTextForQuery('बिजली बिल', ['बिजली', 'बिल'])).toBe('electricity bill');
     });
 
     it('drops Hindi words it does not know (returns null when nothing is left)', () => {
@@ -88,5 +88,12 @@ describe('photo subjects in Hindi and Hinglish (bench: "kutta" reached CLIP as-i
             expect(ids.filter(id => ['dog', 'cat', 'cow', 'bird', 'friends', 'sweets'].includes(id) && w !== 'nadi')).toEqual([]);
         }
         expect(conceptsForWord('bill')).not.toContain('cat');
+    });
+});
+
+describe('what CLIP is shown has no doubled words (phone bench: "electricity bill bill")', () => {
+    it('drops a word the concept phrase already says', () => {
+        expect(clipTextForQuery('bijli bill', ['bijli', 'bill'])).toBe('electricity bill');
+        expect(clipTextForQuery('bijli bill', ['bijli', 'bill'])).not.toMatch(/bill bill/);
     });
 });
