@@ -14,7 +14,7 @@ import { collectionForQuery } from '../utils/Collections';
 import { isMashQuery } from '../utils/Mash';
 import { AppLogger } from '../utils/AppLogger';
 import { getDb, getReadDb, isFtsAvailable } from './connection';
-import { processResults } from './documents';
+import { isNoTextRow, processResults } from './documents';
 import { collectionTerms } from './collectionTerms';
 import { COLLECTION_COUNT_CAP } from './collections';
 import { findLookAlikesAsync } from './vectors';
@@ -313,7 +313,11 @@ const searchDocumentsAsyncWithCopies = async (query: string, queryVector?: Float
   }
 };
 
-const searchByWords = (query: string, wanted = RESULT_LIMIT): DocumentRecord[] => {
+/** Word results never include photos without text (only the NO_TEXT placeholder): they hold no words. */
+const searchByWords = (query: string, wanted = RESULT_LIMIT): DocumentRecord[] =>
+  searchByWordsWithPlaceholders(query, wanted).filter(d => !isNoTextRow(d));
+
+const searchByWordsWithPlaceholders = (query: string, wanted = RESULT_LIMIT): DocumentRecord[] => {
   const t0 = Date.now();
   try {
     const db = getDb();

@@ -15,7 +15,7 @@
  * queries FTS cannot match (synonym-only hits) or spy isFtsAvailable → false.
  */
 import * as connection from '../connection';
-import { indexDocument } from '../documents';
+import { NO_TEXT, indexDocument } from '../documents';
 import { setFingerprint } from '../fileState';
 import { getEmbeddingCount, indexEmbedding, MIN_PHOTOS_FOR_STAND_OUT } from '../vectors';
 import { soundex } from '../../utils/Soundex';
@@ -135,6 +135,20 @@ describe('searchDocuments — FTS5 path', () => {
     });
     expect(typeof hit.id).toBe('number');
     expect(typeof hit.timestamp).toBe('number');
+  });
+});
+
+describe('photos without text (stored as a placeholder) never come back for words', () => {
+  // FINDINGS 8: "image", "img" and even "imag" listed 50 random photos without text.
+  test('"image", "img", "imag" find no placeholder rows; a photo that really says "image" still comes back', () => {
+    indexDocument(null, NO_TEXT, '/photos/blank1.jpg', 'IMAGE', 'TEXT');
+    indexDocument(null, NO_TEXT, '/photos/blank2.jpg', 'IMAGE', 'OBJECT');
+    indexDocument(null, 'Image quality settings', '/photos/settings.png', 'IMAGE', 'TEXT');
+    for (const q of ['image', 'img', 'imag']) {
+      expect(paths(searchDocuments(q))).not.toEqual(expect.arrayContaining(['/photos/blank1.jpg']));
+      expect(paths(searchDocuments(q))).not.toEqual(expect.arrayContaining(['/photos/blank2.jpg']));
+    }
+    expect(paths(searchDocuments('image'))).toContain('/photos/settings.png');
   });
 });
 

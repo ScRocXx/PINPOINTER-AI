@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
     indexDocument, beginTransaction, commitTransaction, rollbackTransaction, indexEmbedding,
     getImagesMissingEmbeddings, getDocumentId, noteFileSeen, markOcrDone, markEmbedDone, markStageFailed,
-    setFingerprint, findTwin, getDocumentByPath, getEmbedding, getFileState,
+    setFingerprint, findTwin, getDocumentByPath, getEmbedding, getFileState, NO_TEXT,
 } from '../database';
 import { CURRENT_EMBED_MODEL } from '../database/fileState';
 import { fingerprintOf } from './Duplicates';
@@ -120,7 +120,7 @@ export const indexPhoto = async (uri: string, mtime?: number, takenAt?: number):
         const vision = await analyzeImage(uri);
         const rawText = vision.content ?? '';
         // Only the words read; indexDocument adds the search keys (SearchKeys).
-        content = rawText.trim() || 'image';
+        content = rawText.trim() || NO_TEXT;
         detection = vision.detection_type as 'TEXT' | 'OBJECT';
         embedding = vision.embedding;
     } catch (e) {
@@ -131,7 +131,7 @@ export const indexPhoto = async (uri: string, mtime?: number, takenAt?: number):
 
     beginTransaction();
     try {
-        const docId = indexDocument(null, content || 'image', uri, 'IMAGE', detection, takenAt ?? null);
+        const docId = indexDocument(null, content || NO_TEXT, uri, 'IMAGE', detection, takenAt ?? null);
         if (docId == null) throw new Error('indexDocument did not write a row');
         markOcrDone(uri);
         recordEmbedding(uri, docId, embedding);
@@ -165,7 +165,7 @@ const copyFromTwin = async (uri: string, takenAt?: number): Promise<boolean> => 
     const vector = twinId != null && vectorIsCurrent ? getEmbedding(twinId) : null;
     beginTransaction();
     try {
-        const docId = indexDocument(twin.title ?? null, twin.content || 'image', uri, 'IMAGE', twin.detection_type, takenAt ?? null);
+        const docId = indexDocument(twin.title ?? null, twin.content || NO_TEXT, uri, 'IMAGE', twin.detection_type, takenAt ?? null);
         if (docId == null) throw new Error('indexDocument did not write a row');
         markOcrDone(uri);
         if (vector && indexEmbedding(docId, vector)) markEmbedDone(uri);

@@ -23,6 +23,16 @@ interface RawRow {
  * Maps raw DB rows to DocumentRecord objects.
  * @internal Shared with search.ts; not part of the public barrel.
  */
+/**
+ * What a photo without any text or label is stored as: a row is still needed
+ * for its CLIP vector. Word search never returns such rows (FINDINGS 8:
+ * "image", "img", "imag" listed 50 random photos).
+ */
+export const NO_TEXT = 'image';
+
+/** True for a row that holds no words, only the NO_TEXT placeholder. */
+export const isNoTextRow = (doc: { content?: string | null }): boolean => (doc.content ?? '').trim() === NO_TEXT;
+
 export const processResults = (
   result: { rows?: Array<Record<string, unknown>> } | null | undefined
 ): DocumentRecord[] => {
