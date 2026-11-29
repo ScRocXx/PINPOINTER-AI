@@ -11,6 +11,7 @@ import { collapseCopies } from '../utils/Duplicates';
 import { newestFirst, parseRecency, saysAnyOf, type Recency } from '../utils/PaperSeries';
 import { fingerprintsFor } from './fileState';
 import { collectionForQuery } from '../utils/Collections';
+import { isMashQuery } from '../utils/Mash';
 import { AppLogger } from '../utils/AppLogger';
 import { getDb, getReadDb, isFtsAvailable } from './connection';
 import { processResults } from './documents';
@@ -326,6 +327,8 @@ const searchByWords = (query: string, limit = RESULT_LIMIT): DocumentRecord[] =>
     // and phrases (any of them) instead of the words "id" AND "cards".
     const collection = collectionTerms(collectionForQuery(trimmed));
     const collectionFts = collection?.fts ?? '';
+    // Keyboard mash ("jjjjjj", "asdfghjkl"): exact matches only, none of the loose layers below.
+    const mash = !collection && isMashQuery(words);
 
     if (isFtsAvailable() && safeQuery) {
       try {
@@ -345,7 +348,7 @@ const searchByWords = (query: string, limit = RESULT_LIMIT): DocumentRecord[] =>
         // "मुगतान"), after the exact ones. A collection ("Medicine") too: a
         // paper that says "rnedicine" belongs in it.
         try {
-          results = [...results, ...searchMisread(db, words, results, limit)];
+          if (!mash) results = [...results, ...searchMisread(db, words, results, limit)];
         } catch (err) {
           AppLogger.warn('DB', `Misread search failed for "${trimmed}":`, err);
         }
@@ -357,6 +360,8 @@ const searchByWords = (query: string, limit = RESULT_LIMIT): DocumentRecord[] =>
         AppLogger.warn('DB', `FTS5 matches failed for query "${trimmed}":`, err);
       }
     }
+
+    if (mash) return results;
 
     // Fallback: LIKE search with multi-word AND + synonym expansion
     // For each word, expand synonyms and build (content LIKE %syn1% OR content LIKE %syn2% OR title LIKE %syn1% ...)

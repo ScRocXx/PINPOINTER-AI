@@ -20,6 +20,7 @@ import { rescueQuery } from './SpellingService';
 import { parseDateQuery, pictureTextFor } from '../utils/DateQuery';
 import { clipTextForQuery } from '../utils/ConceptTable';
 import { queryWords } from '../utils/SearchKeys';
+import { isMashQuery } from '../utils/Mash';
 
 export interface WordSearch {
     /** The query the results are for: the typed one, or its correction. */
@@ -38,7 +39,7 @@ export const wordResults = (typed: string): WordSearch => ({
 
 /** True when the typed words found nothing and may be a typo (a date that found nothing is not one). */
 export const needsRescue = (words: WordSearch): boolean =>
-    words.results.length === 0 && !parseDateQuery(words.query);
+    words.results.length === 0 && !parseDateQuery(words.query) && !isMashQuery(queryWords(words.query));
 
 /**
  * The typed words corrected against the person's own index, and the results
@@ -77,7 +78,9 @@ export const pictureQueryFor = (query: string, meaning: QueryMeaning): string | 
     const lookFor = meaning.dates
         ? pictureTextFor({ ...meaning.dates, rest: words ?? meaning.dates.rest })
         : words ?? query;
-    return lookFor ? clipTextForQuery(lookFor, queryWords(lookFor)) : null;
+    // Keyboard mash gets no look-alikes ("jjjjjj" brought 28 selfies on a real phone).
+    if (!lookFor || isMashQuery(queryWords(lookFor))) return null;
+    return clipTextForQuery(lookFor, queryWords(lookFor));
 };
 
 /**

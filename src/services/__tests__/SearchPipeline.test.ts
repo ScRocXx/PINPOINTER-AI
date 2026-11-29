@@ -29,8 +29,17 @@ describe('wordResults and needsRescue', () => {
     });
 
     test('nothing found may be a typo, but a date that found nothing is not', () => {
-        expect(needsRescue(wordResults('qqqzzz'))).toBe(true);
+        expect(needsRescue(wordResults('medicne'))).toBe(true);
         expect(needsRescue({ query: 'diwali 2019', results: [], correctedFrom: null })).toBe(false);
+    });
+
+    test('keyboard mash finds nothing by sound and is not "corrected" (phone bench: 11 of 14 nonsense searches found photos)', () => {
+        indexDocument(null, 'Jaya Sharma', '/jaya.jpg', 'IMAGE', 'TEXT', Date.now());
+        const mash = wordResults('jjjjjj');
+        expect(mash.results).toEqual([]);
+        expect(needsRescue(mash)).toBe(false);
+        expect(needsRescue(wordResults('qqqzzz'))).toBe(false);
+        expect(wordResults('jaya').results.map(d => d.filePath)).toEqual(['/jaya.jpg']);
     });
 });
 
@@ -63,10 +72,11 @@ describe('searchWordsFirst', () => {
         // Soundex fallback first, so the rescue doesn't run: see
         // tools/search-bench/FINDINGS.md. Input that finds nothing at all here.)
         mockRescue.mockResolvedValue({ query: 'paracetamol', corrections: [] });
-        const rescued = await searchWordsFirst('qqqzzz');
-        expect(mockRescue).toHaveBeenCalledWith('qqqzzz');
+        // (Not keyboard mash: that is never "corrected".)
+        const rescued = await searchWordsFirst('quorbix');
+        expect(mockRescue).toHaveBeenCalledWith('quorbix');
         expect(rescued.query).toBe('paracetamol');
-        expect(rescued.correctedFrom).toBe('qqqzzz');
+        expect(rescued.correctedFrom).toBe('quorbix');
     });
 });
 
@@ -76,6 +86,15 @@ describe('pictureQueryFor', () => {
         expect(pictureQueryFor(known.query, known.meaning)).toMatch(/medicine/);
         const unknown = await searchWordsFirst('पनडुब्बी');
         expect(pictureQueryFor(unknown.query, unknown.meaning)).toBeNull();
+    });
+
+    test('keyboard mash gets no look-alikes; Hinglish photo words reach CLIP in English', async () => {
+        for (const q of ['jjjjjj', 'asdfghjkl', 'xqzv wpkj', 'zz']) {
+            const s = await searchWordsFirst(q);
+            expect(pictureQueryFor(s.query, s.meaning)).toBeNull();
+        }
+        const kutta = await searchWordsFirst('kutta');
+        expect(pictureQueryFor(kutta.query, kutta.meaning)).toBe('dog');
     });
 
     test('"latest" words are left out; a festival shows CLIP what it looks like', async () => {

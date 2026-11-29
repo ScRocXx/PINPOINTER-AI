@@ -56,7 +56,8 @@ if (cmd === 'list' || cmd === 'small') {
   }
 } else if (cmd === 'tap') {
   const want = argv[1].toLowerCase();
-  const n = dump().find(x => label(x).toLowerCase().includes(want));
+  const nodes = dump();
+  const n = nodes.find(x => label(x).toLowerCase() === want) ?? nodes.find(x => label(x).toLowerCase().includes(want));
   if (!n) {
     console.error(`nothing on screen says "${argv[1]}"`);
     process.exit(1);
