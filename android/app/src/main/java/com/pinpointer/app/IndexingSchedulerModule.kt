@@ -4,7 +4,12 @@ import android.app.job.JobInfo
 import android.app.job.JobScheduler
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
+import android.os.PowerManager
 import android.os.Build
+import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
@@ -65,5 +70,35 @@ class IndexingSchedulerModule(reactContext: ReactApplicationContext) :
     @ReactMethod
     fun isScheduled(promise: Promise) {
         promise.resolve(scheduler.getPendingJob(JOB_ID) != null)
+    }
+
+    /**
+     * Battery level, charging, battery temperature and Android's thermal status
+     * (API 29+, else -1), read without a listener (the battery broadcast is
+     * sticky). Indexing pauses on a hot or nearly flat phone (services/DeviceGate).
+     */
+    @ReactMethod
+    fun getDeviceState(promise: Promise) {
+        try {
+            val ctx = reactApplicationContext
+            val battery = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val level = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
+            val status = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+            val plugged = battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
+            val tenths = battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, -1) ?: -1
+            val power = ctx.getSystemService(Context.POWER_SERVICE) as PowerManager
+            val state = Arguments.createMap()
+            state.putInt("batteryPct", if (level >= 0 && scale > 0) level * 100 / scale else -1)
+            state.putBoolean(
+                "charging",
+                plugged != 0 || status == BatteryManager.BATTERY_STATUS_CHARGING || status == BatteryManager.BATTERY_STATUS_FULL,
+            )
+            state.putDouble("temperatureC", if (tenths > 0) tenths / 10.0 else -1.0)
+            state.putInt("thermalStatus", if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else -1)
+            promise.resolve(state)
+        } catch (e: Exception) {
+            promise.reject("DEVICE_STATE", e.message, e)
+        }
     }
 }

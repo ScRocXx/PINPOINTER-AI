@@ -46,6 +46,9 @@ describe('toIndexingProgress', () => {
 
   it('leaves the total unknown when it could not be counted', () => {
     expect(toIndexingProgress(idle, { photos: 5, papers: 0 }, -1).photos.total).toBeNull();
+    // Waiting for a hot or nearly flat phone (DeviceGate) is passed through for the card.
+    expect(toIndexingProgress(idle, { photos: 5, papers: 0 }, 10, 'heat').waiting).toBe('heat');
+    expect(toIndexingProgress(idle, { photos: 5, papers: 0 }, 10).waiting).toBeNull();
     expect(toIndexingProgress(idle, { photos: 5, papers: 0 }, null).photos.total).toBeNull();
   });
 

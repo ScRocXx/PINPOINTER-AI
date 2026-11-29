@@ -131,6 +131,7 @@ const HomeInner: React.FC<HomeProps> = ({ onOpenImage, onScan, progress }) => {
         checked: progress.photos.done,
         total: progress.photos.total ?? overview.photoTotal,
         lastChecked: lastSyncTime,
+        waiting: progress.waiting,
       }}
       papers={{
         running: papersRunning,

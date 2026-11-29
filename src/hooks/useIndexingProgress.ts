@@ -3,6 +3,7 @@ import { IndexingService, IndexingSnapshot, JobKind } from '../services/Indexing
 import { getReadyCounts, ReadyCounts } from '../database';
 import { getGalleryTotalCount } from '../utils/GallerySync';
 import { AppLogger } from '../utils/AppLogger';
+import { devicePauseReason, subscribeDevicePause, type PauseReason } from '../services/DeviceGate';
 
 /** How often the "ready" counts are re-read from the database while work runs. */
 export const PROGRESS_REFRESH_MS = 500;
@@ -36,6 +37,8 @@ export interface PhotoProgress extends KindProgress {
 export interface IndexingProgress {
   photos: PhotoProgress;
   papers: KindProgress;
+  /** Indexing is taking a break: the phone is hot, or the battery low and not charging (DeviceGate). */
+  waiting?: PauseReason | null;
 }
 
 const sameShownState = (a: IndexingSnapshot, b: IndexingSnapshot): boolean =>
@@ -50,6 +53,7 @@ export const toIndexingProgress = (
   snapshot: IndexingSnapshot,
   counts: ReadyCounts,
   photoTotal: number | null,
+  waiting: PauseReason | null = null,
 ): IndexingProgress => {
   const papersRunning = snapshot.running === 'documents';
   return {
@@ -66,6 +70,7 @@ export const toIndexingProgress = (
       running: papersRunning,
       queued: snapshot.queued.includes('documents'),
     },
+    waiting,
   };
 };
 
@@ -83,6 +88,8 @@ export const useIndexingProgress = (recountKey?: unknown): IndexingProgress => {
   const [snapshot, setSnapshot] = useState<IndexingSnapshot>(() => IndexingService.getSnapshot());
   const [counts, setCounts] = useState<ReadyCounts>(() => getReadyCounts());
   const [photoTotal, setPhotoTotal] = useState<number | null>(null);
+  const [waiting, setWaiting] = useState<PauseReason | null>(() => devicePauseReason());
+  useEffect(() => subscribeDevicePause(setWaiting), []);
   const lastRead = useRef(0);
 
   useEffect(() => {
@@ -147,5 +154,5 @@ export const useIndexingProgress = (recountKey?: unknown): IndexingProgress => {
 
   // One object while nothing shown changes, so memoized screens (Home,
   // the Photos header) skip renders between ticks.
-  return useMemo(() => toIndexingProgress(snapshot, counts, photoTotal), [snapshot, counts, photoTotal]);
+  return useMemo(() => toIndexingProgress(snapshot, counts, photoTotal, waiting), [snapshot, counts, photoTotal, waiting]);
 };

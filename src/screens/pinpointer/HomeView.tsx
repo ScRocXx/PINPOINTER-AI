@@ -38,6 +38,8 @@ export interface PhotoIndexing {
   /** Photos on the phone. null until known. */
   total: number | null;
   lastChecked: number | null;
+  /** Taking a break: the phone is hot, or the battery low and not charging. */
+  waiting?: 'heat' | 'battery' | null;
 }
 
 export interface PaperIndexing {
@@ -134,6 +136,7 @@ const HomeStatusArea: React.FC<
           value={status.value}
           actionLabel={t('progress.pause')}
           onAction={onPause}
+          note={photos.waiting ? t(photos.waiting === 'heat' ? 'progress.waitHeat' : 'progress.waitBattery') : undefined}
           testID="home-progress"
         />
       );

@@ -44,6 +44,12 @@ Object.assign(NativeModules, {
     setHotwords: jest.fn(async (own, builtIn) => own.length + (builtIn ? builtIn.length : 0)),
     releaseSTT: jest.fn(async () => true),
   },
+  IndexingScheduler: {
+    schedule: jest.fn(async () => true),
+    cancel: jest.fn(async () => true),
+    isScheduled: jest.fn(async () => true),
+    getDeviceState: jest.fn(async () => ({ batteryPct: 80, charging: true, temperatureC: 33, thermalStatus: 0 })),
+  },
   StorageModule: {
     openPDF: jest.fn(),
     shareImage: jest.fn(),

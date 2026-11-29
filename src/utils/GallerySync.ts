@@ -10,6 +10,7 @@ import { fingerprintOf } from './Duplicates';
 import { encodeImage } from '../services/EmbeddingService';
 import { analyzeImage } from './VisionPipeline';
 import { isQuiet, waitForQuiet } from '../services/InteractionGate';
+import { isDeviceOk, waitForDeviceOk } from '../services/DeviceGate';
 import { AppLogger } from './AppLogger';
 
 /** Max photos processed in the quick sync pass (fast cap for UI loading). */
@@ -239,6 +240,7 @@ export const performQuickSync = async (
             }
             // Someone is scrolling or typing: let them have the phone first.
             if (!isQuiet()) await waitForQuiet(() => !!cancelRef?.current);
+            if (!isDeviceOk()) await waitForDeviceOk(() => !!cancelRef?.current); // hot or nearly flat phone
             if (cancelRef?.current) break;
 
             await indexPhoto(edge.node.image.uri, mtimeOf(edge), takenOf(edge));
@@ -292,6 +294,7 @@ export const performQuickSyncBackground = async (
                 break;
             }
             if (!isQuiet()) await waitForQuiet(() => !!cancelRef?.current);
+            if (!isDeviceOk()) await waitForDeviceOk(() => !!cancelRef?.current); // hot or nearly flat phone
             if (cancelRef?.current) break;
             await indexPhoto(edge.node.image.uri, mtimeOf(edge), takenOf(edge));
             bgProcessed++;
@@ -340,8 +343,10 @@ export const performFullGallerySync = async (
                     return { processed: totalProcessed, wasCancelled: true };
                 }
 
-                if (!isQuiet()) {
+                if (!isQuiet() || !isDeviceOk()) {
                     await waitForQuiet(() => !!cancelRef?.current);
+                    // A hot or nearly flat phone: wait until it has cooled / is charging (DeviceGate).
+                    if (!isDeviceOk()) await waitForDeviceOk(() => !!cancelRef?.current); // hot or nearly flat phone
                     if (cancelRef?.current) {
                         await saveCursor(after);
                         return { processed: totalProcessed, wasCancelled: true };
@@ -403,6 +408,7 @@ export const backfillEmbeddings = async (
             for (const row of batch) {
                 if (cancelRef?.current) break;
                 if (!isQuiet()) await waitForQuiet(() => !!cancelRef?.current);
+                if (!isDeviceOk()) await waitForDeviceOk(() => !!cancelRef?.current); // hot or nearly flat phone
                 if (cancelRef?.current) break;
                 beforeId = row.id;
                 const outcome = await embedPhoto(row.filePath, row.id);

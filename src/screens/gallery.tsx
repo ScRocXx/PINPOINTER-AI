@@ -162,7 +162,11 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = React.memo(({ filter, access
           state={running ? 'running' : 'paused'}
           actionLabel={t(running ? 'progress.pause' : 'progress.resume')}
           onAction={running ? handlePauseSync : handleResumeSync}
-          note={t('progress.keepsGoing')}
+          note={
+            running && progress.waiting
+              ? t(progress.waiting === 'heat' ? 'progress.waitHeat' : 'progress.waitBattery')
+              : t('progress.keepsGoing')
+          }
           style={styles.gutter}
           testID="gallery-progress"
         />

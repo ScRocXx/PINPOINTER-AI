@@ -239,4 +239,11 @@ describe('HomeView', () => {
     await renderHome(props({ photos: { ...idle, running: true, quick: true, processed: 12 } }));
     expect(screen.getByText('12 ready · you can search now')).toBeTruthy();
   });
+
+  test('a check taking a break says why, in plain words (heat, low battery)', async () => {
+    await renderHome(props({ photos: { ...idle, running: true, quick: false, checked: 600, total: 2400, waiting: 'heat' } }));
+    expect(screen.getByText('Taking a break so your phone stays cool')).toBeTruthy();
+    await renderHome(props({ photos: { ...idle, running: true, quick: false, checked: 600, total: 2400, waiting: 'battery' } }), 'hi');
+    expect(screen.getByText('बैटरी कम है। जारी रखने के लिए चार्जर लगाएँ')).toBeTruthy();
+  });
 });
