@@ -385,6 +385,13 @@ class MockDB {
       if (hit) hit.content = content;
       return { rows: [] };
     }
+    // Migration 5: re-mask a row's title
+    if (/^UPDATE document_index SET title = \? WHERE id = \?/i.test(q)) {
+      const [title, id] = params;
+      const hit = this.documents.find((r) => r.id === id);
+      if (hit) hit.title = title;
+      return { rows: [] };
+    }
 
     // Point lookups
     if (/FROM document_index WHERE filePath = \?/i.test(q)) {

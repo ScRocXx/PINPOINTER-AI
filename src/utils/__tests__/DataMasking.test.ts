@@ -103,6 +103,42 @@ describe('maskSensitiveData — phone numbers (10-digit Indian)', () => {
     });
 });
 
+describe('maskSensitiveData — phone numbers as apps and bills print them', () => {
+    // Seen unmasked on a real phone (bench run 2026-11): WhatsApp, contacts,
+    // UPI apps and bills space the number or add +91.
+    it.each([
+        ['98765 43210', '******3210'],
+        ['+91 98765 43210', '******3210'],
+        ['+91-98765-43210', '******3210'],
+        ['91 98765 43210', '******3210'],
+        ['+919876543210', '+****-****-3210'], // 12 digits together: the Aadhaar rule hides it first
+        ['09876543210', '******3210'],
+        ['987 654 3210', '******3210'],
+        ['9876 543 210', '******3210'],
+        ['987654 3210', '******3210'],
+    ])('masks %s', (input, out) => {
+        expect(maskSensitiveData(input)).toBe(out);
+    });
+
+    it('masks a spaced number inside a sentence', () => {
+        expect(maskSensitiveData('Call Ramesh on +91 98765 43210 today')).toBe('Call Ramesh on ******3210 today');
+    });
+
+    it('masks a spaced number even with more numbers after it (privacy first)', () => {
+        expect(maskSensitiveData('98765 43210 77')).toBe('******3210 77');
+    });
+
+    it('does NOT mask a spaced 10-digit number starting with 5, nor landlines', () => {
+        expect(maskSensitiveData('51234 56789')).toBe('51234 56789');
+        expect(maskSensitiveData('011-2345-6789')).toBe('011-2345-6789');
+    });
+
+    it('does NOT join numbers across two spaces or a comma', () => {
+        expect(maskSensitiveData('Rs 98,765 and 43210')).toBe('Rs 98,765 and 43210');
+        expect(maskSensitiveData('98765  43210')).toBe('98765  43210');
+    });
+});
+
 describe('maskSensitiveData — rule ordering', () => {
     it('treats a 12-digit number starting with 9 as Aadhaar, not phone', () => {
         // Aadhaar runs first; the phone rule must not double-mask the result.

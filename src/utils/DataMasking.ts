@@ -26,12 +26,24 @@ const maskPAN = (text: string): string => {
 };
 
 /**
- * Mask phone numbers (10-digit Indian): 9876543210 → ******3210
+ * An Indian mobile as people and apps write it: 9876543210, 98765 43210,
+ * 987 654 3210, +91 98765 43210, 91-98765-43210, 09876543210. Ten digits
+ * starting 6–9, one space or dash at most between digits, an optional
+ * +91 / 91 / 0 in front, and no digit right before or after.
  */
-const maskPhone = (text: string): string => {
-    // Indian mobile: starts with 6-9, exactly 10 digits
-    return text.replace(/\b([6-9]\d{5})(\d{4})\b/g, '******$2');
-};
+const PHONE = /(?:\+?91[\s-]?|0)?[6-9](?:[\s-]?\d){9}(?![\d*])/g;
+
+/**
+ * Mask phone numbers: 9876543210 or +91 98765 43210 → ******3210
+ * (the bench found spaced numbers stored in full on a real phone).
+ */
+const maskPhone = (text: string): string =>
+    text.replace(PHONE, (match: string, offset: number) => {
+        // Part of a longer number (a digit or a mask star right before): leave it.
+        // Checked here, not with a lookbehind, so it runs on every JS engine.
+        if (/[\d*]/.test(text.charAt(offset - 1))) return match;
+        return `******${match.replace(/\D/g, '').slice(-4)}`;
+    });
 
 /**
  * Apply all masking rules to content before database storage.

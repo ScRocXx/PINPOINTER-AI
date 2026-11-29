@@ -117,6 +117,19 @@ describe('migration 2 (existing installs)', () => {
     expect(paths(searchDocuments('electricity'))).toContain('/old.jpg');
   });
 
+  test('migration 5 masks spaced and +91 mobile numbers already stored', () => {
+    const db = mockDb();
+    db.documents.push({ id: 901, title: 'Call +91 98765 43210', content: 'Ramesh 98765 43210 bill', filePath: '/old-phone.jpg' } as MockDoc);
+    db.userVersion = 4;
+    connection.closeDatabase();
+    connection.setupDatabase();
+
+    const row = mockDb().documents.find(d => d.filePath === '/old-phone.jpg');
+    expect(row?.content).toBe('Ramesh ******3210 bill');
+    expect(row?.title).toBe('Call ******3210');
+    expect(connection.getSchemaVersion()).toBe(connection.SCHEMA_VERSION);
+  });
+
   test('vault listing shows content without the tail', () => {
     indexDocument('Bill', 'electricity bill', '/docs/bill.pdf', 'DOCUMENT', 'TEXT');
     const vault = getAllDocuments();

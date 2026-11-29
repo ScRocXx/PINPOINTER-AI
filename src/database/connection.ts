@@ -278,6 +278,25 @@ const MIGRATIONS: Migration[] = [
       db.executeSync('CREATE INDEX IF NOT EXISTS files_fingerprint ON files(fingerprint);');
     },
   },
+  {
+    version: 5,
+    name: 'mask spaced and +91 mobile numbers',
+    up: () => {
+      // maskPhone now catches 98765 43210, +91 98765 43210 … (a real phone held
+      // hundreds of them in full). Re-mask stored text and titles; the
+      // fts_update trigger keeps the FTS table in step.
+      const db = getDb();
+      const rows = (db.executeSync('SELECT id, title, content FROM document_index;')?.rows ?? []) as Array<{
+        id: number; title: string | null; content: string | null;
+      }>;
+      for (const r of rows) {
+        const content = r.content == null ? null : maskSensitiveData(r.content);
+        const title = r.title == null ? null : maskSensitiveData(r.title);
+        if (content !== r.content) db.executeSync('UPDATE document_index SET content = ? WHERE id = ?;', [content, r.id]);
+        if (title !== r.title) db.executeSync('UPDATE document_index SET title = ? WHERE id = ?;', [title, r.id]);
+      }
+    },
+  },
 ];
 
 /** The schema version this build expects. */
