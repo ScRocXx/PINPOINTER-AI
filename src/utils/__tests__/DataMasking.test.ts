@@ -139,6 +139,26 @@ describe('maskSensitiveData — phone numbers as apps and bills print them', () 
     });
 });
 
+describe('maskSensitiveData — a digit OCR read as a letter (FINDINGS 1)', () => {
+    // The desk bench stored "4746 9769 1O85" in full: an O for a 0 hid the Aadhaar.
+    it.each([
+        ['4746 9769 1O85', '****-****-1085'],
+        ['4746 9769 1085', '****-****-1085'],
+        ['Aadhaar 4746 97G9 1O85', 'Aadhaar 4746 97G9 1O85'], // G is not a digit look-alike: left alone
+        ['47l6 9769 1085', '****-****-1085'],
+        ['98l23 456S8', '******5658'],
+        ['Mobile: 9B765 432I0', 'Mobile: ******3210'],
+    ])('%s → %s', (input, out) => {
+        expect(maskSensitiveData(input)).toBe(out);
+    });
+
+    it('never touches words, or numbers with too few real digits', () => {
+        expect(maskSensitiveData('SOLID BOSS lOOl')).toBe('SOLID BOSS lOOl');
+        expect(maskSensitiveData('Room 1O1 Block B')).toBe('Room 1O1 Block B');
+        expect(maskSensitiveData('Order OD123456')).toBe('Order OD123456');
+    });
+});
+
 describe('maskSensitiveData — rule ordering', () => {
     it('treats a 12-digit number starting with 9 as Aadhaar, not phone', () => {
         // Aadhaar runs first; the phone rule must not double-mask the result.

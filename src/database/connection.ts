@@ -190,6 +190,23 @@ export const setupDatabase = () => {
 // once, in its own transaction; add new ones to the end, never edit old ones.
 // (The CREATE/ALTER statements above predate this and stay idempotent.)
 
+/**
+ * Masks stored text and titles again with the current rules (migrations 5, 6).
+ * The fts_update trigger keeps the FTS table in step.
+ */
+const remaskStoredText = (): void => {
+  const db = getDb();
+  const rows = (db.executeSync('SELECT id, title, content FROM document_index;')?.rows ?? []) as Array<{
+    id: number; title: string | null; content: string | null;
+  }>;
+  for (const r of rows) {
+    const content = r.content == null ? null : maskSensitiveData(r.content);
+    const title = r.title == null ? null : maskSensitiveData(r.title);
+    if (content !== r.content) db.executeSync('UPDATE document_index SET content = ? WHERE id = ?;', [content, r.id]);
+    if (title !== r.title) db.executeSync('UPDATE document_index SET title = ? WHERE id = ?;', [title, r.id]);
+  }
+};
+
 interface Migration {
   version: number;
   name: string;
@@ -281,21 +298,15 @@ const MIGRATIONS: Migration[] = [
   {
     version: 5,
     name: 'mask spaced and +91 mobile numbers',
-    up: () => {
-      // maskPhone now catches 98765 43210, +91 98765 43210 … (a real phone held
-      // hundreds of them in full). Re-mask stored text and titles; the
-      // fts_update trigger keeps the FTS table in step.
-      const db = getDb();
-      const rows = (db.executeSync('SELECT id, title, content FROM document_index;')?.rows ?? []) as Array<{
-        id: number; title: string | null; content: string | null;
-      }>;
-      for (const r of rows) {
-        const content = r.content == null ? null : maskSensitiveData(r.content);
-        const title = r.title == null ? null : maskSensitiveData(r.title);
-        if (content !== r.content) db.executeSync('UPDATE document_index SET content = ? WHERE id = ?;', [content, r.id]);
-        if (title !== r.title) db.executeSync('UPDATE document_index SET title = ? WHERE id = ?;', [title, r.id]);
-      }
-    },
+    // maskPhone now catches 98765 43210, +91 98765 43210 … (a real phone held
+    // hundreds of them in full).
+    up: () => remaskStoredText(),
+  },
+  {
+    version: 6,
+    name: 'mask numbers OCR misread a digit of',
+    // maskSensitiveData now reads "4746 9769 1O85" as the Aadhaar it is.
+    up: () => remaskStoredText(),
   },
 ];
 

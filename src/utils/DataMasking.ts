@@ -45,6 +45,33 @@ const maskPhone = (text: string): string =>
         return `******${match.replace(/\D/g, '').slice(-4)}`;
     });
 
+/** Letters OCR gives for digits: O for 0, l for 1, S for 5, B for 8 … */
+const DIGIT_LOOKALIKE: Record<string, string> = { O: '0', o: '0', D: '0', Q: '0', l: '1', I: '1', i: '1', '|': '1', S: '5', s: '5', B: '8', Z: '2' };
+/**
+ * Groups of digits and look-alikes split by one space or dash, each group
+ * holding at least one real digit (so "is" in "number is 1234…" stays a
+ * word), not part of a longer word.
+ */
+const SLIP_RUN = /(?<![0-9A-Za-z*])(?:(?=[OoDQlIi|SsBZ]*[0-9])[0-9OoDQlIi|SsBZ]+[ -]?){1,7}(?![0-9A-Za-z*])/g;
+/** At least this many real digits, so words ("SOLID BOSS") are never read as numbers. */
+const MIN_REAL_DIGITS = 8;
+
+/**
+ * An Aadhaar or mobile number OCR misread one digit of ("4746 9769 1O85")
+ * looks like no number at all to the rules below, and was stored in full.
+ * Read the look-alike letters as digits; when that makes an Aadhaar or a
+ * mobile number, mask it.
+ */
+const maskOcrSlips = (text: string): string =>
+    text.replace(SLIP_RUN, (run: string) => {
+        const chars = run.replace(/[ -]/g, '').length;
+        if (chars < 10 || chars > 14) return run;
+        if ((run.match(/[0-9]/g) ?? []).length < MIN_REAL_DIGITS || !/[^0-9 -]/.test(run)) return run;
+        const read = run.replace(/[OoDQlIi|SsBZ]/g, c => DIGIT_LOOKALIKE[c]);
+        const masked = maskPhone(maskAadhaar(read));
+        return masked !== read ? masked : run;
+    });
+
 /**
  * Apply all masking rules to content before database storage.
  * Call this BEFORE indexDocument() to ensure sensitive data never hits the DB.
@@ -56,6 +83,7 @@ export const maskSensitiveData = (content: string): string => {
     // Indian-script digits (०-९, ০-৯, ௦-௯ …) become 0-9 first. Without this an
     // Aadhaar number printed in Hindi digits slips past every regex below.
     let masked = asciiDigits(content);
+    masked = maskOcrSlips(masked);  // "4746 9769 1O85": a digit read as a letter
     masked = maskAadhaar(masked);   // 12-digit Aadhaar (before bank accounts)
     masked = maskPAN(masked);       // PAN: ABCDE1234F
     masked = maskPhone(masked);     // 10-digit phone numbers

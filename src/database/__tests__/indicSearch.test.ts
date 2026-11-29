@@ -130,6 +130,17 @@ describe('migration 2 (existing installs)', () => {
     expect(connection.getSchemaVersion()).toBe(connection.SCHEMA_VERSION);
   });
 
+  test('migration 6 masks an Aadhaar OCR misread a digit of, on phones that already ran 5', () => {
+    const db = mockDb();
+    db.documents.push({ id: 902, title: null, content: 'Aadhaar 4746 9769 1O85', filePath: '/old-slip.jpg' } as MockDoc);
+    db.userVersion = 5;
+    connection.closeDatabase();
+    connection.setupDatabase();
+
+    expect(mockDb().documents.find(d => d.filePath === '/old-slip.jpg')?.content).toBe('Aadhaar ****-****-1085');
+    expect(connection.getSchemaVersion()).toBe(6);
+  });
+
   test('vault listing shows content without the tail', () => {
     indexDocument('Bill', 'electricity bill', '/docs/bill.pdf', 'DOCUMENT', 'TEXT');
     const vault = getAllDocuments();
