@@ -513,7 +513,9 @@ class MockDB {
     const matchParam = String(params[params.length - 1] ?? '');
     const { groups, isOr } = this._matchTerms(matchParam);
     let rows = this.documents.filter((d) => this._docMatchesTerms(d, groups, isOr));
-    rows = rows.slice(0, 50);
+    // Honour the query's LIMIT (a fixed 50 hid that collection searches stopped at 50).
+    const limit = q.match(/LIMIT\s+(\d+)/i);
+    rows = rows.slice(0, limit ? Number(limit[1]) : 50);
     return { rows: this._withFingerprints(q, this._project(rows, this._selectList(q))) };
   }
 

@@ -144,6 +144,13 @@ describe('searching for a collection by name', () => {
     expect(paths('ID cards')).toEqual(['/docs/voter.pdf', '/photos/aadhaar.jpg', '/photos/pan.jpg']);
   });
 
+  test('a tile opens a search with all of its files, not the first 50 (phone: "Bank 370" showed 97)', () => {
+    for (let i = 0; i < 70; i++) indexDocument(null, `electricity bill ${i}`, `/photos/bill${i}.jpg`, 'IMAGE', 'TEXT');
+    const tile = getCollectionPreview(getCollection('bill')).count;
+    expect(tile).toBeGreaterThan(50);
+    expect(searchDocuments('Bills').length).toBeGreaterThanOrEqual(tile);
+  });
+
   test('the Hindi tile name finds the same files', () => {
     expect(paths('पहचान पत्र')).toEqual(paths('ID cards'));
   });

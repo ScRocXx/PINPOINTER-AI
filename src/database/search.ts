@@ -16,6 +16,7 @@ import { AppLogger } from '../utils/AppLogger';
 import { getDb, getReadDb, isFtsAvailable } from './connection';
 import { processResults } from './documents';
 import { collectionTerms } from './collectionTerms';
+import { COLLECTION_COUNT_CAP } from './collections';
 import { findLookAlikesAsync } from './vectors';
 import type { DocumentRecord } from './types';
 
@@ -312,7 +313,7 @@ const searchDocumentsAsyncWithCopies = async (query: string, queryVector?: Float
   }
 };
 
-const searchByWords = (query: string, limit = RESULT_LIMIT): DocumentRecord[] => {
+const searchByWords = (query: string, wanted = RESULT_LIMIT): DocumentRecord[] => {
   const t0 = Date.now();
   try {
     const db = getDb();
@@ -327,6 +328,9 @@ const searchByWords = (query: string, limit = RESULT_LIMIT): DocumentRecord[] =>
     // and phrases (any of them) instead of the words "id" AND "cards".
     const collection = collectionTerms(collectionForQuery(trimmed));
     const collectionFts = collection?.fts ?? '';
+    // A Home tile opens its collection: list all of it, as the tile counts it
+    // (the phone showed "Bank 370" opening a search with 97).
+    const limit = collection ? COLLECTION_COUNT_CAP : wanted;
     // Keyboard mash ("jjjjjj", "asdfghjkl"): exact matches only, none of the loose layers below.
     const mash = !collection && isMashQuery(words);
 
