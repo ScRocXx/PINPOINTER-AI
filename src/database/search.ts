@@ -397,9 +397,11 @@ const searchByWordsWithPlaceholders = (query: string, wanted = RESULT_LIMIT): Do
         orParts.push('content LIKE ? COLLATE NOCASE');
         params.push(`%${extra}%`);
       }
-      // Also match via Soundex code (phonetic matching)
+      // Also match via Soundex code (phonetic matching), only beside other words: a lone word that
+      // appears nowhere ("saxophone") matched 20 papers by sound; with nothing found, the typo
+      // rescue (edits against the person's own words) runs instead, which the desk bench scores better.
       const sx = soundex(word);
-      if (sx && sx.length === 4) {
+      if (words.length > 1 && sx && sx.length === 4) {
         orParts.push('content LIKE ? COLLATE NOCASE');
         params.push(`%${sx}%`);
       }

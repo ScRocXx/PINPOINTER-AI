@@ -180,12 +180,19 @@ describe('searchDocuments — LIKE fallback with synonym expansion', () => {
 });
 
 describe('searchDocuments — phonetic (soundex) matching', () => {
-  test('finds a doc containing the soundex code of the query word', () => {
+  test('in a search of several words, finds a doc containing the soundex code of one of them', () => {
     const code = soundex('kathmandu');
     expect(code).toHaveLength(4);
     indexDocument('Travel', `booking reference ${code} confirmed`, '/docs/travel.pdf', 'DOCUMENT', 'TEXT');
-    // "kathmandu" itself appears nowhere, so FTS misses; LIKE matches %<code>%
-    expect(paths(searchDocuments('kathmandu'))).toEqual(['/docs/travel.pdf']);
+    // "kathmandu" itself appears nowhere, so FTS misses; LIKE matches %<code>% (and "booking" anchors it)
+    expect(paths(searchDocuments('booking kathmandu'))).toEqual(['/docs/travel.pdf']);
+  });
+
+  test('a single word that appears nowhere is not matched by sound alone ("saxophone" found 20 on the desk)', () => {
+    const code = soundex('kathmandu');
+    indexDocument('Travel', `booking reference ${code} confirmed`, '/docs/travel.pdf', 'DOCUMENT', 'TEXT');
+    // Nothing found: the typo rescue (search/SearchPipeline) gets its turn instead.
+    expect(searchDocuments('kathmandu')).toEqual([]);
   });
 
   test('does not false-positive on an unrelated word with a different soundex code', () => {
