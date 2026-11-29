@@ -227,9 +227,9 @@ export const clipTextForQuery = (query: string, words: string[]): string | null 
     const said = new Set<string>();
     const kept: string[] = [];
     for (const part of parts) {
-        const words = part.toLowerCase().split(/\s+/).filter(w => w && !CLIP_FILLER.has(w));
-        if (words.length > 0 && words.every(w => said.has(w))) continue;
-        words.forEach(w => said.add(w));
+        const meaningful = part.toLowerCase().split(/\s+/).filter(w => w && !CLIP_FILLER.has(w));
+        if (meaningful.length > 0 && meaningful.every(w => said.has(w))) continue;
+        meaningful.forEach(w => said.add(w));
         kept.push(part);
     }
     const text = kept.join(' ').trim();
