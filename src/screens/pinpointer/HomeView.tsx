@@ -388,7 +388,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    // Large system fonts: "On this phone" goes under the name instead of over it.
+    flexWrap: 'wrap',
     gap: Space.md,
+    rowGap: Space.sm,
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: Space.sm + 2, flexShrink: 1 },
   privacy: {
