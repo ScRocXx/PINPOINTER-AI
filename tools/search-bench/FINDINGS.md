@@ -212,3 +212,22 @@ Each is shown by the searches named; `inspect.bench.ts` shows why (README).
     recorded per search.
 - Speed, memory and heat on a 2–3 GB phone: indexing 10,000 photos and PDFs
   (OCR of every PDF page), the CLIP scan over 10,000 vectors, voice.
+
+## On the phone (2026-11-21 → 2026-11-30)
+
+The phone run is in [reports/2026-11-21-redmi-note-11t-5g.md](reports/2026-11-21-redmi-note-11t-5g.md)
+(Redmi Note 11T 5G, Android 13, MIUI, 5.5 GB RAM; the owner's gallery, then
+this test gallery on top: 15,467 photos, 465 papers). In short:
+
+- Test gallery on the phone after the fixes: right paper 1st / top 10 / found
+  68.8% / 80.9% / 83.2%; Hindi 81.3% / 100%; "latest" 92.3%; nonsense false
+  alarms 10 of 66 (desk: 2); words p50 54 ms, look-alikes p50 135 ms.
+- Real OCR is the gap to the desk: typos 42.6% 1st on the phone vs 72% on the
+  desk, PDF depth 33–42% (problem 2 above).
+- CLIP on the owner's photos: 76.6% of added photos right; `STAND_OUT_GAP` 0.13
+  (80.8% precision, 70.2% recall). Paper searches now get at most 10 look-alikes.
+- Fixed on the way (problems 1, 3 for WhatsApp, 4, 6 and 8 above too): unmasked spaced
+  and OCR-misread numbers, internet use by ML Kit, a stale CLIP export, deleted
+  photos never leaving search, WhatsApp PDFs, the voice model never freed.
+- Still open: memory while indexing (450–690 MB), MIUI freezing the
+  charging-time job, compressed PDF text (problem 2), Papers' kinds (91% "Other").
