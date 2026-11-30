@@ -11,6 +11,7 @@ import { collapseCopies } from '../utils/Duplicates';
 import { newestFirst, parseRecency, saysAnyOf, type Recency } from '../utils/PaperSeries';
 import { fingerprintsFor } from './fileState';
 import { collectionForQuery } from '../utils/Collections';
+import { conceptsForText } from '../utils/ConceptTable';
 import { isMashQuery } from '../utils/Mash';
 import { AppLogger } from '../utils/AppLogger';
 import { getDb, getReadDb, isFtsAvailable } from './connection';
@@ -253,9 +254,32 @@ const textHitsFor = (query: string, { dates, recency }: QueryMeaning): DocumentR
   return newestFirst(listed).slice(0, DATE_LIST_LIMIT);
 };
 
+/**
+ * Concepts that name a paper rather than what a photo shows. A search for a
+ * paper ("BSES bill Dinesh", "रमेश का पैन कार्ड") or with a number in it gets
+ * its word matches first and at most PAPER_LOOK_LIMIT look-alikes after them:
+ * on the phone's test gallery CLIP added 38 look-alikes to every paper search
+ * (0.1% of them answers; drawn papers all look alike) and pushed the right
+ * paper down in 8 searches.
+ */
+const PAPER_CONCEPTS = new Set([
+  'aadhaar', 'pancard', 'voterid', 'licence', 'passport', 'ration', 'idcard', 'certificate', 'birth', 'marksheet',
+  'bill', 'receipt', 'electricity', 'water', 'gas', 'bank', 'payment', 'salary', 'pension', 'tax', 'insurance',
+  'property', 'rent', 'ticket', 'train', 'prescription', 'report', 'letter',
+]);
+export const PAPER_LOOK_LIMIT = 10;
+
+/** True when the search asks for a paper (names one, or has a number), not for what a photo shows. */
+export const asksForPaper = (query: string): boolean =>
+  /\d{3,}/.test(query) || conceptsForText(searchWords(query)).some(id => PAPER_CONCEPTS.has(id));
+
 /** Word and look-alike results: merged by rank, or for "latest" the words first and each part newest first. */
-const combine = (textHits: DocumentRecord[], lookAlikes: DocumentRecord[], recency: Recency | null): DocumentRecord[] => {
+const combine = (textHits: DocumentRecord[], lookAlikes: DocumentRecord[], recency: Recency | null, query = ''): DocumentRecord[] => {
   if (lookAlikes.length === 0) return textHits;
+  if (!recency && asksForPaper(query) && textHits.length > 0) {
+    const found = new Set(textHits.map(d => d.filePath));
+    return [...textHits, ...lookAlikes.filter(d => !found.has(d.filePath)).slice(0, PAPER_LOOK_LIMIT)];
+  }
   if (!recency) return mergeByRank(textHits, lookAlikes);
   const found = new Set(textHits.map(d => d.id));
   return [...textHits, ...newestFirst(lookAlikes.filter(d => !found.has(d.id)))];
@@ -306,7 +330,7 @@ const searchDocumentsAsyncWithCopies = async (query: string, queryVector?: Float
       ? (await searchByLookAsync(queryVector, DATE_LOOK_LIMIT)).filter(d => inWindows(d, dq.windows))
       : await searchByLookAsync(queryVector);
     AppLogger.info('DB', `Look-alike search took ${Date.now() - t0}ms (off the JS thread). Found ${lookAlikes.length} photos.`);
-    return combine(textHits, lookAlikes, meaning.recency);
+    return combine(textHits, lookAlikes, meaning.recency, query);
   } catch (e) {
     AppLogger.warn('DB', 'Look-alike search failed, showing word matches only:', e);
     return textHits;

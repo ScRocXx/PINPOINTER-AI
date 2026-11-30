@@ -19,7 +19,7 @@ import { NO_TEXT, indexDocument } from '../documents';
 import { setFingerprint } from '../fileState';
 import { getEmbeddingCount, indexEmbedding, MIN_PHOTOS_FOR_STAND_OUT } from '../vectors';
 import { soundex } from '../../utils/Soundex';
-import { mergeByRank, searchDocuments, searchDocumentsAsync, understandQuery, MAX_VECTOR_DISTANCE, RANK_K, TEXT_WEIGHT } from '../search';
+import { asksForPaper, mergeByRank, searchDocuments, searchDocumentsAsync, understandQuery, MAX_VECTOR_DISTANCE, PAPER_LOOK_LIMIT, RANK_K, TEXT_WEIGHT } from '../search';
 import type { DocumentRecord } from '../types';
 
 // Top-level import: jest's moduleNameMapper routes this to the SAME mock
@@ -331,6 +331,29 @@ describe('searchDocumentsAsync — photos that look like the query', () => {
   test('the word results lead, with or without a query vector', async () => {
     // "card" after "aadhaar" is not required (FINDINGS 4); the Aadhaar paper still comes first.
     expect((await searchDocumentsAsync('aadhaar card', QUERY))[0].filePath).toBe('/docs/aadhaar.pdf');
+  });
+});
+
+describe('a search for a paper: its word matches first, few look-alikes (phone: 38 per paper search)', () => {
+  test('asksForPaper: paper words or a number, not photo words', () => {
+    expect(asksForPaper('BSES bill Dinesh')).toBe(true);
+    expect(asksForPaper('रमेश का पैन कार्ड')).toBe(true);
+    expect(asksForPaper('pnr 4512345678')).toBe(true);
+    expect(asksForPaper('dog')).toBe(false);
+    expect(asksForPaper('family photo')).toBe(false);
+  });
+
+  test('every word match comes before the look-alikes, which are capped', async () => {
+    for (let i = 0; i < MIN_PHOTOS_FOR_STAND_OUT + 4; i++) addPhoto(`far${i}`, 0.05, 2 + i);
+    for (let i = 0; i < PAPER_LOOK_LIMIT + 6; i++) addPhoto(`billlike${i}`, 0.4 - i * 0.001, 200 + i);
+    const bills: string[] = [];
+    for (let i = 0; i < 15; i++) {
+      bills.push(`/docs/bses${i}.pdf`);
+      indexDocument(null, `BSES electricity bill Dinesh ${i}`, `/docs/bses${i}.pdf`, 'DOCUMENT', 'TEXT');
+    }
+    const found = paths(await searchDocumentsAsync('BSES bill Dinesh', QUERY));
+    expect(found.slice(0, 15).sort()).toEqual([...bills].sort());
+    expect(found.length).toBe(15 + PAPER_LOOK_LIMIT);
   });
 });
 
