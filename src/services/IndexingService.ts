@@ -225,11 +225,12 @@ class IndexingServiceImpl {
             if (this.current && isBackground(this.current.kind)) {
                 const yielding = this.current;
                 yielding.cancel.current = true;
-                if (yielding.kind === 'backfill') {
-                    yielding.promise.finally(() => {
-                        this.backfill().catch((e) => AppLogger.warn('IndexingService', 'Backfill failed', e));
-                    }).catch(() => undefined);
-                }
+                // Any background job that made way picks up again after the user's work, from its
+                // saved place (the search-key rebuild waited for the next app start on the phone).
+                yielding.promise.finally(() => {
+                    this.enqueue(yielding.kind, yielding.droppedValue, yielding.run)
+                        .catch((e) => AppLogger.warn('IndexingService', `${yielding.kind} failed`, e));
+                }).catch(() => undefined);
             }
         }
         this.notify();

@@ -13,6 +13,7 @@ import {
   performQuickSyncBackground,
 } from '../../utils/GallerySync';
 import { performDocumentSync } from '../../utils/DocumentSync';
+import { rekeySearchTails } from '../../utils/SearchRekey';
 
 jest.mock('../../utils/GallerySync', () => ({
   backfillEmbeddings: jest.fn(),
@@ -23,6 +24,7 @@ jest.mock('../../utils/GallerySync', () => ({
 jest.mock('../../utils/DocumentSync', () => ({
   performDocumentSync: jest.fn(),
 }));
+jest.mock('../../utils/SearchRekey', () => ({ rekeySearchTails: jest.fn(async () => 0) }));
 jest.mock('../../utils/AppLogger', () => ({
   AppLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
 }));
@@ -158,6 +160,27 @@ describe('priorities', () => {
 
     expect(deep).toHaveBeenCalledTimes(1);
     expect(backfill).toHaveBeenCalledTimes(2);
+    expect(maxRunning).toBe(1);
+  });
+});
+
+describe('a background job that made way', () => {
+  test('the search-key rebuild is queued again after the user job (phone: it waited for the next app start)', async () => {
+    const rekey = rekeySearchTails as jest.Mock;
+    const r = gate(5);
+    rekey.mockImplementationOnce(r.impl).mockResolvedValue(0);
+
+    const first = IndexingService.rekey();
+    await settle();
+    const deepDone = IndexingService.deepGallerySync();
+    expect(r.cancels[0].current).toBe(true);
+    r.release();
+    await first;
+    await deepDone;
+    await settle();
+    await IndexingService.whenIdle();
+
+    expect(rekey).toHaveBeenCalledTimes(2);
     expect(maxRunning).toBe(1);
   });
 });
