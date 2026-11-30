@@ -1,10 +1,11 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useEffect } from 'react';
 import { useToast } from '../../components/ui';
 import { useStrings } from '../../i18n';
 import { type PinpointerState, usePinpointerShared } from '../../hooks/PinpointerContext';
 import { useHomeOverview } from '../../hooks/useHomeOverview';
 import type { IndexingProgress } from '../../hooks/useIndexingProgress';
 import { usePinnedItems } from '../../hooks/usePinnedItems';
+import { usePhotoAccess } from '../../hooks/useStorageAccess';
 import { AppLogger } from '../../utils/AppLogger';
 import type { CollectionId } from '../../utils/Collections';
 import { forgetIfGone } from '../../utils/MissingFiles';
@@ -75,6 +76,12 @@ const HomeInner: React.FC<HomeProps> = ({ onOpenImage, onScan, progress }) => {
   // or while charging shows here too, not only one started from this screen.
   const photosRunning = progress.photos.running;
   const papersRunning = progress.papers.running;
+  // Access can be taken away in Settings, or by Android for an unused app: then Home says so.
+  // Re-read when a check starts or ends too (the permission pop-up doesn't count as leaving the app).
+  const { access: photoAccess, refresh: refreshPhotoAccess } = usePhotoAccess();
+  useEffect(() => {
+    refreshPhotoAccess().catch(() => undefined);
+  }, [photosRunning, refreshPhotoAccess]);
   const overview = useHomeOverview({
     busy: photosRunning || papersRunning,
     progressTick: progress.photos.done + progress.papers.done,
@@ -132,6 +139,7 @@ const HomeInner: React.FC<HomeProps> = ({ onOpenImage, onScan, progress }) => {
         total: progress.photos.total ?? overview.photoTotal,
         lastChecked: lastSyncTime,
         waiting: progress.waiting,
+        off: photoAccess === 'denied' || photoAccess === 'blocked',
       }}
       papers={{
         running: papersRunning,

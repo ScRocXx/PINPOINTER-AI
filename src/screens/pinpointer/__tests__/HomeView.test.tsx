@@ -246,4 +246,13 @@ describe('HomeView', () => {
     await renderHome(props({ photos: { ...idle, running: true, quick: false, checked: 600, total: 2400, waiting: 'battery' } }), 'hi');
     expect(screen.getByText('बैटरी कम है। जारी रखने के लिए चार्जर लगाएँ')).toBeTruthy();
   });
+
+  test('photo access taken away: no "checked" tick, it says so and offers to allow photos', async () => {
+    const p = props({ photos: { ...idle, lastChecked: Date.now() - 60_000, off: true } });
+    await renderHome(p);
+    expect(screen.getByText("Pinpointer can't see your photos now, so new photos won't be found")).toBeTruthy();
+    expect(screen.queryByText(/Photos checked/)).toBeNull();
+    await fireEvent.press(screen.getByText('Allow photos'));
+    expect(p.onCheck).toHaveBeenCalledWith(false);
+  });
 });

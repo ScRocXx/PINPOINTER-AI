@@ -54,7 +54,7 @@ jest.mock('../../hooks/useIndexingProgress', () => ({
 }));
 
 jest.mock('../../hooks/useStorageAccess', () => ({
-  usePhotoAccess: () => ({ access: 'full' }),
+  usePhotoAccess: () => ({ access: 'full', refresh: async () => 'full' }),
 }));
 
 import React from 'react';

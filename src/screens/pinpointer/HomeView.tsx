@@ -40,6 +40,8 @@ export interface PhotoIndexing {
   lastChecked: number | null;
   /** Taking a break: the phone is hot, or the battery low and not charging. */
   waiting?: 'heat' | 'battery' | null;
+  /** Photo access was taken away (in Settings, or by Android for an unused app). */
+  off?: boolean;
 }
 
 export interface PaperIndexing {
@@ -180,18 +182,24 @@ const HomeStatusArea: React.FC<
         />
       );
     case 'checked': {
+      // No photo access: no green tick, say so, and the button asks again.
+      const allChecked = !!photos.lastChecked && !photos.off;
       const lines = [
-        photos.lastChecked ? t('home.photosChecked', { when: ago(photos.lastChecked) }) : t('home.notCheckedYet'),
+        photos.off
+          ? t('home.photosOff')
+          : photos.lastChecked
+            ? t('home.photosChecked', { when: ago(photos.lastChecked) })
+            : t('home.notCheckedYet'),
         papers.lastChecked ? t('home.papersChecked', { when: ago(papers.lastChecked) }) : null,
       ].filter((l): l is string => !!l);
       return (
         <View style={styles.checked} testID="home-checked">
           <View style={styles.checkedTop}>
-            <View style={[styles.checkedBadge, photos.lastChecked ? styles.checkedBadgeDone : null]}>
+            <View style={[styles.checkedBadge, allChecked ? styles.checkedBadgeDone : null]}>
               <Icon
-                name={photos.lastChecked ? 'check' : 'clock'}
+                name={photos.off ? 'photos' : allChecked ? 'check' : 'clock'}
                 size={22}
-                color={photos.lastChecked ? Colors.success : Colors.textSecondary}
+                color={allChecked ? Colors.success : Colors.textSecondary}
                 strokeWidth={2.25}
               />
             </View>
@@ -205,11 +213,13 @@ const HomeStatusArea: React.FC<
           </View>
           <View style={styles.checkedAction}>
             <Button
-              label={photos.lastChecked ? t('progress.checkAgain') : t('home.checkNow')}
+              label={
+                photos.off ? t('onboarding.allowPhotos') : photos.lastChecked ? t('progress.checkAgain') : t('home.checkNow')
+              }
               onPress={() => onCheck(false)}
               variant="ghost"
               size="compact"
-              icon="refresh"
+              icon={photos.off ? 'photos' : 'refresh'}
               testID="home-check"
             />
           </View>
