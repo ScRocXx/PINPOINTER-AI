@@ -14,7 +14,7 @@ import { setupDatabase } from '../../database';
 import { loadSavedCursor } from '../../utils/GallerySync';
 
 jest.mock('../IndexingService', () => ({
-  IndexingService: { deepGallerySync: jest.fn(), pruneMissing: jest.fn(), rekey: jest.fn(), backfill: jest.fn(), pause: jest.fn() },
+  IndexingService: { deepGallerySync: jest.fn(), pruneMissing: jest.fn(), rekey: jest.fn(), backfill: jest.fn(), pause: jest.fn(), pauseBackgroundWork: jest.fn(), isRunning: jest.fn(() => false), getSnapshot: jest.fn(() => ({ running: null, queued: [] })) },
 }));
 jest.mock('../../database', () => ({ setupDatabase: jest.fn() }));
 jest.mock('../../utils/GallerySync', () => ({ loadSavedCursor: jest.fn() }));
@@ -134,6 +134,23 @@ describe('runBackgroundIndexing', () => {
     // the listener is removed afterwards
     DeviceEventEmitter.emit(STOP_EVENT);
     expect(pause).toHaveBeenCalledTimes(1);
+  });
+
+  test("a stop never pauses a photo check someone else started (phone: the person's check was cut at 9,410)", async () => {
+    (IndexingService.getSnapshot as jest.Mock).mockReturnValue({ running: 'gallery-deep', queued: [] });
+    const pauseBackground = IndexingService.pauseBackgroundWork as jest.Mock;
+    let finish!: (v: unknown) => void;
+    deep.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+
+    const run = runBackgroundIndexing({ budgetMs: 60_000 });
+    for (let i = 0; i < 50 && deep.mock.calls.length === 0; i++) await Promise.resolve();
+    DeviceEventEmitter.emit(STOP_EVENT);
+    expect(pause).not.toHaveBeenCalled();
+    expect(pauseBackground).toHaveBeenCalledTimes(1);
+
+    finish({ processed: 9410, wasCancelled: false });
+    await expect(run).resolves.toBe('stopped');
+    (IndexingService.getSnapshot as jest.Mock).mockReturnValue({ running: null, queued: [] });
   });
 
   test('a failing sync is reported, not thrown', async () => {

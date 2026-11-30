@@ -164,6 +164,28 @@ describe('priorities', () => {
   });
 });
 
+describe('pauseBackgroundWork', () => {
+  test("stops background work, never a check the person started", async () => {
+    const d = gate({ processed: 1, wasCancelled: false });
+    deep.mockImplementationOnce(d.impl);
+    const deepDone = IndexingService.deepGallerySync();
+    await settle();
+    IndexingService.pauseBackgroundWork();
+    expect(d.cancels[0].current).toBe(false);
+    d.release();
+    await deepDone;
+
+    const b = gate(0);
+    backfill.mockImplementationOnce(b.impl);
+    const backfillDone = IndexingService.backfill();
+    await settle();
+    IndexingService.pauseBackgroundWork();
+    expect(b.cancels[0].current).toBe(true);
+    b.release();
+    await backfillDone;
+  });
+});
+
 describe('a background job that made way', () => {
   test('the search-key rebuild is queued again after the user job (phone: it waited for the next app start)', async () => {
     const rekey = rekeySearchTails as jest.Mock;

@@ -36,11 +36,17 @@ export const runBackgroundIndexing = async (data?: { budgetMs?: number }): Promi
     if (!(await hasGalleryPermission())) return 'no-permission';
 
     const budgetMs = data?.budgetMs && data.budgetMs > 0 ? data.budgetMs : DEFAULT_BUDGET_MS;
+    // A full check already running or queued was started by someone else (the person, the
+    // first run): this run joins it, and its stop must not cut it short. On the phone a
+    // forced job stopping paused the check the bench had started, at 9,410 photos.
+    const snapshot = IndexingService.getSnapshot();
+    const joined = snapshot.running === 'gallery-deep' || snapshot.queued.includes('gallery-deep');
     let stopped = false;
     const stop = () => {
         if (stopped) return;
         stopped = true;
-        IndexingService.pause();
+        if (joined) IndexingService.pauseBackgroundWork();
+        else IndexingService.pause();
     };
     const timer = setTimeout(stop, budgetMs);
     const subscription = DeviceEventEmitter.addListener(STOP_EVENT, stop);

@@ -152,6 +152,18 @@ class IndexingServiceImpl {
         return this.enqueue<number>('prune', 0, (cancel) => pruneMissingFiles(cancel));
     }
 
+    /**
+     * Stop background work only: the running job if it is a background one,
+     * and queued background work. A check the person started keeps going.
+     */
+    pauseBackgroundWork() {
+        if (this.current && isBackground(this.current.kind)) {
+            this.current.cancel.current = true;
+        }
+        this.dropQueued((job) => isBackground(job.kind));
+        this.notify();
+    }
+
     /** Stop the running gallery job (deep sync saves its cursor) and drop queued background work. */
     pause() {
         if (this.current && PAUSABLE_JOBS.has(this.current.kind)) {
