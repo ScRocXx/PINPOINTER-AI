@@ -55,6 +55,7 @@ Object.assign(NativeModules, {
     shareImage: jest.fn(),
     openAllFilesAccessSettings: jest.fn(),
     hasAllFilesAccess: jest.fn(async () => true),
+    fileState: jest.fn(async () => 'present'),
   },
 });
 

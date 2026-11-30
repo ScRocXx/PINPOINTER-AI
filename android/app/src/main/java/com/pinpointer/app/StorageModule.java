@@ -154,6 +154,31 @@ public class StorageModule extends ReactContextBaseJavaModule {
         promise.resolve(false);
     }
 
+    /**
+     * Whether an indexed file still exists: "present", "gone" or "unknown"
+     * (can't tell: no permission, provider busy). Never rejects. A content://
+     * photo is gone when MediaStore no longer has its row. (RNFS.stat can't
+     * say this on RN 0.83: its reject(null, ...) throws, losing the message.)
+     */
+    @ReactMethod
+    public void fileState(String uri, Promise promise) {
+        try {
+            if (uri.startsWith("content://")) {
+                try (android.database.Cursor c = getReactApplicationContext().getContentResolver().query(
+                        Uri.parse(uri), new String[] { "_id" }, null, null, null)) {
+                    if (c == null) { promise.resolve("unknown"); return; }
+                    promise.resolve(c.getCount() > 0 ? "present" : "gone");
+                }
+                return;
+            }
+            String path = uri.startsWith("file://") ? uri.substring(7) : uri;
+            promise.resolve(new java.io.File(path).exists() ? "present" : "gone");
+        } catch (Exception e) {
+            Log.w(TAG, "fileState: " + e.getMessage());
+            promise.resolve("unknown");
+        }
+    }
+
     @ReactMethod
     public void openPDF(String absolutePath) {
         try {

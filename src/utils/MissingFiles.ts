@@ -7,12 +7,13 @@
  * doesn't exist. With limited photo access, or without All Files Access, a
  * photo or PDF we can't see may still be there, so it is left alone.
  */
-import RNFS from 'react-native-fs';
+import { NativeModules } from 'react-native';
 import { listIndexedFiles, removeDocument, type FileKind } from '../database';
 import { getPhotoAccess, hasDocumentAccess } from './StoragePermissions';
 import { IMPORTED_PDF_DIR } from './PdfImport';
 import { AppLogger } from './AppLogger';
 
+const { StorageModule } = NativeModules;
 const PAGE_SIZE = 200;
 
 interface Access {
@@ -29,19 +30,17 @@ const currentAccess = async (): Promise<Access> => ({
 const isGone = async (uri: string, kind: FileKind, access: Access): Promise<boolean> => {
     const ownCopy = uri.startsWith(`file://${IMPORTED_PDF_DIR}/`); // in app storage, always readable
     if (kind === 'IMAGE' ? !access.photos : !(ownCopy || access.docs)) return false;
-    try {
-        // stat understands both file paths and the content:// URIs gallery photos use.
-        await RNFS.stat(uri);
-        return false;
-    } catch (e) {
-        // Any other error (no permission, provider busy) keeps the row.
-        return /does not exist|ENOENT/i.test(e instanceof Error ? e.message : String(e));
-    }
+    // Native, not RNFS.stat: on RN 0.83 RNFS's reject(null, ...) throws, so "does not
+    // exist" never reached JS and deleted photos were never taken out of search.
+    // "unknown" (no permission, provider busy) keeps the row.
+    const state: string = await StorageModule.fileState(uri).catch(() => 'unknown');
+    return state === 'gone';
 };
 
 /** Takes `uri` out of the index if the file was deleted. Resolves true when it was. */
 export const forgetIfGone = async (uri: string, kind: FileKind): Promise<boolean> => {
     if (!(await isGone(uri, kind, await currentAccess()))) return false;
+    AppLogger.info('MissingFiles', 'A tapped file was deleted; taking it out of search.');
     removeDocument(uri);
     return true;
 };
