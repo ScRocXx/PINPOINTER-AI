@@ -270,15 +270,32 @@ const search = async () => {
   spawnSync(process.execPath, [path.join(__dirname, '..', 'score.js'), path.join(QDIR, 'results.jsonl'), '--phase', 'words'], { stdio: 'inherit' });
 };
 
-const clean = () => {
+const clean = async () => {
   for (const { to, own } of Object.values(PHONE_DIRS)) {
     if (own) sh(`rm -rf ${quote(to)}`, { allowFail: true });
     else sh(`rm -f ${quote(to)}/d[0-9][0-9][0-9][0-9][0-9].* ${quote(to)}/d[0-9][0-9][0-9][0-9][0-9]_*`, { allowFail: true }); // only the bench's own files (d00042.png, d00042_Bill.pdf), never an own d763462a….jpg
   }
+  // MediaStore forgets the deleted files now, not on its next scan.
+  sh('content call --uri content://media/none --method scan_volume --arg external_primary', { allowFail: true, quiet: true });
+  if (!flag('reset-app')) await pruneIndex();
   sh(`rm -rf ${PHONE_BENCH}`, { allowFail: true });
   sh('svc power stayon false', { allowFail: true, quiet: true });
   if (flag('reset-app')) sh(`pm clear ${PKG}`, { allowFail: true });
-  say(`removed the test files from the phone${flag('reset-app') ? ' and cleared the app' : ''}. Android's gallery forgets them on its next scan.`);
+  say(`removed the test files from the phone${flag('reset-app') ? ' and cleared the app' : ''}.`);
+};
+
+/** A bench build takes the deleted test files out of its index (else they wait for the charging-time prune, which some phones hold back for days). */
+const pruneIndex = async () => {
+  sh(`rm -f ${PHONE_BENCH}/status.json ${PHONE_BENCH}/prune-done.json`, { allowFail: true, quiet: true });
+  try {
+    await launch();
+  } catch {
+    say('the app is not a bench build (or did not open): its index keeps the test files until its charging-time prune runs.');
+    return;
+  }
+  request({ cmd: 'prune' });
+  const done = await watch('prune-done.json', 'prune', 5000);
+  say(`the app took ${done.removed} deleted files out of its index.`);
 };
 
 /** Downloads COCO val2017 (about 1 GB) into --coco DIR (default out/coco) and unpacks it. */

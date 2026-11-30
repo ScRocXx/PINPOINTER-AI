@@ -99,7 +99,7 @@ node device/bench.js prepare     # gallery + 1 GB COCO download + draws ~2,500 p
 node device/bench.js build       # release APK with the bench switch on (put back after)
 node device/bench.js install
 node device/bench.js all         # check → push → grant → index → search → score
-node device/bench.js clean       # take the test files off the phone afterwards
+node device/bench.js clean       # take the test files off the phone afterwards (a bench build also drops them from its index)
 ```
 
 Results: `out/device/results.report.md` (the final list, words + CLIP) and

@@ -193,7 +193,7 @@ class IndexingServiceImpl {
 
     /**
      * Resolves when the queue is empty and nothing is running.
-     * @internal For tests.
+     * @internal For tests and the bench (src/bench).
      */
     async whenIdle(): Promise<void> {
         while (this.current || this.queue.length > 0) {

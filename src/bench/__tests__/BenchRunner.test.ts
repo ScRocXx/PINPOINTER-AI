@@ -26,8 +26,9 @@ describe('benchFlag', () => {
 });
 
 describe('parseCommand', () => {
-    test('reads the four commands', () => {
+    test('reads the five commands', () => {
         expect(parseCommand('{"cmd":"privacy"}')).toEqual({ cmd: 'privacy' });
+        expect(parseCommand('{"cmd":"prune"}')).toEqual({ cmd: 'prune' });
         expect(parseCommand('{"cmd":"status"}')).toEqual({ cmd: 'status' });
         expect(parseCommand('{"cmd":"index"}')).toEqual({ cmd: 'index' });
         expect(parseCommand('{"cmd":"search","k":30,"queries":"q.jsonl"}')).toEqual({ cmd: 'search', k: 30, queries: 'q.jsonl' });

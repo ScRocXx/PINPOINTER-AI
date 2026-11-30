@@ -5,10 +5,10 @@
  * photos and PDFs on, then talks to this runner through files in the app's
  * own folder (Android/data/com.pinpointer.app/files/bench/):
  *
- *   request.json   {"cmd":"status"} | {"cmd":"index"} | {"cmd":"privacy"} | {"cmd":"search","k":100}
+ *   request.json   {"cmd":"status"} | {"cmd":"index"} | {"cmd":"privacy"} | {"cmd":"search","k":100} | {"cmd":"prune"}
  *   status.json    written every few seconds: indexing progress and counts
  *   index-done.json, privacy.json (shapes of numbers the mask missed, no digits),
- *   results.jsonl + run.json + search-done.json
+ *   results.jsonl + run.json + search-done.json, prune-done.json (after `clean`: rows of deleted files removed)
  *
  * A search runs the very steps the search screen runs (services/SearchPipeline:
  * words, typo rescue, CLIP text, look-alikes) and records what each returned
@@ -23,7 +23,7 @@ import { CameraRoll } from '@react-native-camera-roll/camera-roll';
 import { getReadyCounts } from '../database/fileState';
 import { getEmbeddingCount, lookAlikeDiagnosticsAsync } from '../database/vectors';
 import { understandQuery } from '../database';
-import { getReadDb } from '../database/connection';
+import { getDb, getReadDb } from '../database/connection';
 import { IndexingService } from '../services/IndexingService';
 import { encodeText, isTextModelReady, warmUpText, areClipModelsAvailable } from '../services/EmbeddingService';
 import { needsRescue, pictureQueryFor, rescueWords, withLookAlikes, wordResults } from '../services/SearchPipeline';
@@ -41,13 +41,14 @@ export type BenchCommand =
     | { cmd: 'status' }
     | { cmd: 'index' }
     | { cmd: 'privacy' }
+    | { cmd: 'prune' }
     | { cmd: 'search'; queries?: string; k?: number };
 
 /** The command in a request file, or null when it isn't one. */
 export const parseCommand = (text: string): BenchCommand | null => {
     try {
         const c = JSON.parse(text) as Partial<BenchCommand> & { cmd?: string };
-        if (c.cmd === 'status' || c.cmd === 'index' || c.cmd === 'privacy') return { cmd: c.cmd };
+        if (c.cmd === 'status' || c.cmd === 'index' || c.cmd === 'privacy' || c.cmd === 'prune') return { cmd: c.cmd };
         if (c.cmd === 'search') {
             const s = c as { queries?: unknown; k?: unknown };
             return {
@@ -239,12 +240,28 @@ const runSearch = async (cmd: Extract<BenchCommand, { cmd: 'search' }>) => {
     await write('search-done.json', { at: Date.now() });
 };
 
+const indexedRows = (): number => Number(getDb().executeSync('SELECT COUNT(*) AS n FROM document_index').rows?.[0]?.n ?? 0);
+
+/**
+ * After the laptop deletes the test files: take their rows out now (the charging-time
+ * prune may not run for days on some phones). A check running first (one resumed at
+ * start) makes the prune wait, so wait for the queue and count rows, not the return value.
+ */
+const runPrune = async () => {
+    const before = indexedRows();
+    await IndexingService.whenIdle();
+    await IndexingService.pruneMissing();
+    await IndexingService.whenIdle();
+    await write('prune-done.json', { at: Date.now(), removed: before - indexedRows() });
+};
+
 let busy = false;
 
 const handle = async (cmd: BenchCommand) => {
     if (cmd.cmd === 'index') await runIndex();
     else if (cmd.cmd === 'privacy') await runPrivacy();
     else if (cmd.cmd === 'search') await runSearch(cmd);
+    else if (cmd.cmd === 'prune') await runPrune();
     await writeStatus();
 };
 
