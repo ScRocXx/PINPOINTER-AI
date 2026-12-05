@@ -367,7 +367,9 @@ const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\
  * The real number behind a hidden one, found in a fresh reading of the photo
  * (`fresh`, never stored): "ABCPV****K" in "… Card ABCPV1234K …" gives
  * "ABCPV1234K", "****-****-0123" gives the 12 digits. The shown characters
- * must match and each hidden one must read as a digit. null when it isn't
+ * must match and each hidden one must read as a digit, except in a code that
+ * starts hidden and ends in letters, like an airline PNR ("****PQ" for
+ * "X7K2PQ"), whose hidden part may hold letters too. null when it isn't
  * there, or two different numbers fit.
  */
 export const revealNumber = (masked: string, fresh: string): string | null => {
@@ -376,12 +378,18 @@ export const revealNumber = (masked: string, fresh: string): string | null => {
     const isHidden = (c: string): boolean => c === '*' || c === '•' || (xIsMask && (c === 'X' || c === 'x'));
     const chars = [...masked.replace(/[\s-]/g, '')];
     if (chars.length < 4 || !chars.some(isHidden)) return null;
-    const pattern = chars.map(c => (isHidden(c) ? `(${DIGIT_OR_SLIP})` : `(${escapeRegExp(c)})`)).join('[ -]?');
+    const lettersToo = isHidden(chars[0]) && chars.some(c => !isHidden(c) && /[A-Za-z]/.test(c));
+    const hiddenChar = lettersToo ? '[A-Za-z0-9]' : DIGIT_OR_SLIP;
+    const pattern = chars.map(c => (isHidden(c) ? `(${hiddenChar})` : `(${escapeRegExp(c)})`)).join('[ -]?');
     const re = new RegExp(`(?<![A-Za-z0-9])${pattern}(?![A-Za-z0-9])`, 'gi');
     const found = new Set<string>();
     for (const m of asciiDigits(fresh).matchAll(re)) {
         const value = chars
-            .map((c, i) => (isHidden(c) ? SLIPS[m[i + 1]] ?? m[i + 1] : c.toUpperCase()))
+            .map((c, i) => {
+                if (!isHidden(c)) return c.toUpperCase();
+                const read = m[i + 1];
+                return lettersToo ? read.toUpperCase() : SLIPS[read] ?? read;
+            })
             .join('');
         found.add(value);
     }

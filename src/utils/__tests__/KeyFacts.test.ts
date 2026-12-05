@@ -149,6 +149,11 @@ describe('keyFactsOf: tickets', () => {
     expect(keyFactsOf(text).facts.find(f => f.id === 'route')?.value).toBe('CSMT → NZM');
   });
 
+  it('keeps an airline PNR hidden as the privacy masking leaves it', () => {
+    const { facts } = keyFactsOf('BOARDING PASS IndiGo Flight 6E 2131 PNR ****PQ DEL → BOM Departure 14 Jan 2027');
+    expect(facts[0]).toEqual({ id: 'pnr', value: '••••PQ', masked: '****PQ' });
+  });
+
   it('a "PNR status" screen without a number is not a ticket', () => {
     expect(keyFactsOf('Check PNR STATUS here').kind).toBe('other');
   });
@@ -243,5 +248,13 @@ describe('revealNumber', () => {
 
   it('only reveals numbers that had something hidden', () => {
     expect(revealNumber('ABCDE1234F', 'ABCDE1234F')).toBeNull();
+  });
+
+  it('reads letters in the hidden part of an airline PNR, and only there', () => {
+    expect(revealNumber('****PQ', 'BOARDING PASS IndiGo Flight 6E 2131 PNR X7K2PQ DEL → BOM')).toBe('X7K2PQ');
+    expect(revealNumber('****LM', 'pnr xkqplm')).toBe('XKQPLM');
+    // A number with only digits shown still reads its hidden part as digits.
+    expect(revealNumber('******7890', 'PNR 23456O7890')).toBe('2345607890');
+    expect(revealNumber('ABCPV****K', 'ABCPVWXYZK')).toBeNull();
   });
 });
