@@ -24,6 +24,11 @@ import kotlin.math.sqrt
  * behind photo indexing (and behind OCR, PDF and audio calls). Each encoder now
  * has its own single-thread executor, so a text query never queues behind
  * image encoding during gallery sync.
+ *
+ * Memory: both sessions are built without ONNX Runtime's arena and memory
+ * pattern (see createSession), and each can be freed on its own thread:
+ * `unloadText` after idle minutes without a search, `unloadVision` when the
+ * photo readers take their turn (src/services/ModelMemory.ts).
  */
 class MobileCLIPModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -60,6 +65,12 @@ class MobileCLIPModule(reactContext: ReactApplicationContext) : ReactContextBase
             Log.w(TAG, "XNNPACK unavailable, using default CPU provider", e)
         }
         options.setIntraOpNumThreads(threads)
+        // Smaller over a little faster, for 2–3 GB phones: the CPU arena keeps
+        // its largest size (grown in powers of two) for as long as the session
+        // lives, and the memory pattern plans one block for every activation.
+        // Without them a run's working memory is given back when it ends.
+        options.setCPUArenaAllocator(false)
+        options.setMemoryPatternOptimization(false)
         val session = env.createSession(modelBytes, options)
         Log.i(TAG, "Loaded $assetPath in ${System.currentTimeMillis() - start}ms")
         return session
@@ -232,6 +243,27 @@ class MobileCLIPModule(reactContext: ReactApplicationContext) : ReactContextBase
             textSession = null
             bpeTokenizer = null
             if (loaded) Log.i(TAG, "Text encoder unloaded")
+            promise.resolve(loaded)
+        }
+    }
+
+    /**
+     * Free the image encoder (the vision session) so the photo readers can
+     * have the memory; the next encodeImage loads it again (about a second).
+     * Runs on the image thread, so it never closes the session under a photo
+     * being encoded. Resolves true when something was freed.
+     */
+    @ReactMethod
+    fun unloadVision(promise: Promise) {
+        imageExecutor.execute {
+            val loaded = visionSession != null
+            try {
+                visionSession?.close()
+            } catch (e: Exception) {
+                Log.w(TAG, "Closing the image encoder failed", e)
+            }
+            visionSession = null
+            if (loaded) Log.i(TAG, "Image encoder unloaded")
             promise.resolve(loaded)
         }
     }

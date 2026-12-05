@@ -7,7 +7,6 @@ export interface VisionResult {
   content: string;
   search_index: string[];
   optimized_status: string;
-  embedding: Float32Array | null;
 }
 /** A uri ending in "#empty" reads as a photo with no words. */
 export const analyzeImage = async (uri: string): Promise<VisionResult> => {
@@ -19,6 +18,5 @@ export const analyzeImage = async (uri: string): Promise<VisionResult> => {
     content: '',
     search_index: [],
     optimized_status: '',
-    embedding: null,
   };
 };

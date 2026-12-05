@@ -15,6 +15,7 @@ import { loadSavedCursor } from '../utils/GallerySync';
 import { AppLogger } from '../utils/AppLogger';
 import { hasPhotoAccess } from '../utils/StoragePermissions';
 import { IndexingService } from './IndexingService';
+import { watchMemoryWarnings } from './ModelMemory';
 
 /** Must match IndexingJobService.TASK_KEY. */
 export const BACKGROUND_TASK_KEY = 'PinpointerBackgroundIndexing';
@@ -53,6 +54,7 @@ export const runBackgroundIndexing = async (data?: { budgetMs?: number }): Promi
 
     try {
         setupDatabase(); // the app's mount effect doesn't run in a headless start
+        watchMemoryWarnings(); // nor does its low-memory listener
         const cursor = await loadSavedCursor();
         const { processed, wasCancelled } = await IndexingService.deepGallerySync(undefined, cursor);
         AppLogger.info('BackgroundIndexing', `Gallery pass: ${processed} photos${wasCancelled ? ' (paused)' : ''}`);

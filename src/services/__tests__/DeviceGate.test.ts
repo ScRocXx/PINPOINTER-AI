@@ -10,6 +10,7 @@ import {
     waitForDeviceOk,
     type DeviceState,
 } from '../DeviceGate';
+import { __resetModelMemory, isMemoryFree } from '../ModelMemory';
 
 const state = (over: Partial<DeviceState> = {}): DeviceState => ({
     batteryPct: 80, charging: true, temperatureC: 33, thermalStatus: 0, ...over,
@@ -67,6 +68,23 @@ describe('isDeviceOk / waitForDeviceOk', () => {
         expect(waited.reason).toBe('heat');
         expect(isDeviceOk()).toBe(true);
         expect(native.getDeviceState).toHaveBeenCalledTimes(3);
+    });
+
+    it("passes Android's low-memory flag on, so indexing frees its models and waits (ModelMemory)", async () => {
+        __resetModelMemory();
+        native.getDeviceState.mockResolvedValue(state({ lowMemory: true, availMemMb: 180 }));
+        await refreshDeviceState();
+        expect(isMemoryFree()).toBe(false);
+        expect(isDeviceOk()).toBe(true); // not a heat or battery pause: the progress card says nothing new
+
+        __resetModelMemory();
+        native.getDeviceState.mockResolvedValue(state({ lowMemory: false, availMemMb: 900 }));
+        await refreshDeviceState();
+        expect(isMemoryFree()).toBe(true);
+        // an older native build without the flag changes nothing
+        native.getDeviceState.mockResolvedValue(state());
+        await refreshDeviceState();
+        expect(isMemoryFree()).toBe(true);
     });
 
     it('stops waiting when the job is cancelled', async () => {

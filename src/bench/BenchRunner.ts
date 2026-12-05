@@ -6,9 +6,11 @@
  * own folder (Android/data/com.pinpointer.app/files/bench/):
  *
  *   request.json   {"cmd":"status"} | {"cmd":"index"} | {"cmd":"privacy"} | {"cmd":"search","k":100} | {"cmd":"prune"}
+ *                  | {"cmd":"memory","photos":60,"voice":true}
  *   status.json    written every few seconds: indexing progress and counts
  *   index-done.json, privacy.json (shapes of numbers the mask missed, no digits),
- *   results.jsonl + run.json + search-done.json, prune-done.json (after `clean`: rows of deleted files removed)
+ *   results.jsonl + run.json + search-done.json, prune-done.json (after `clean`: rows of deleted files removed),
+ *   memory-phase.json + memory-done.json (the memory check: which model is in memory when; the laptop reads the memory)
  *
  * A search runs the very steps the search screen runs (services/SearchPipeline:
  * words, typo rescue, CLIP text, look-alikes) and records what each returned
@@ -25,7 +27,10 @@ import { getEmbeddingCount, lookAlikeDiagnosticsAsync } from '../database/vector
 import { understandQuery } from '../database';
 import { getDb, getReadDb } from '../database/connection';
 import { IndexingService } from '../services/IndexingService';
-import { encodeText, isTextModelReady, warmUpText, areClipModelsAvailable } from '../services/EmbeddingService';
+import { encodeImage, encodeText, isTextModelReady, warmUpText, areClipModelsAvailable } from '../services/EmbeddingService';
+import { freeIndexingModels } from '../services/ModelMemory';
+import { ensureSpeechModel, releaseSpeechModel } from '../services/SpeechModel';
+import { readWithPhotoReader } from '../utils/VisionPipeline';
 import { needsRescue, pictureQueryFor, rescueWords, withLookAlikes, wordResults } from '../services/SearchPipeline';
 import { getGalleryTotalCount } from '../utils/GallerySync';
 import { markFirstRunDone } from '../utils/FirstRun';
@@ -42,7 +47,11 @@ export type BenchCommand =
     | { cmd: 'index' }
     | { cmd: 'privacy' }
     | { cmd: 'prune' }
-    | { cmd: 'search'; queries?: string; k?: number };
+    | { cmd: 'search'; queries?: string; k?: number }
+    | { cmd: 'memory'; photos: number; voice: boolean };
+
+/** Photos the memory check reads and encodes when the laptop doesn't say. */
+const MEMORY_PHOTOS = 60;
 
 /** The command in a request file, or null when it isn't one. */
 export const parseCommand = (text: string): BenchCommand | null => {
@@ -55,6 +64,14 @@ export const parseCommand = (text: string): BenchCommand | null => {
                 cmd: 'search',
                 queries: typeof s.queries === 'string' ? s.queries : undefined,
                 k: typeof s.k === 'number' && s.k > 0 ? Math.min(200, Math.floor(s.k)) : undefined,
+            };
+        }
+        if (c.cmd === 'memory') {
+            const m = c as { photos?: unknown; voice?: unknown };
+            return {
+                cmd: 'memory',
+                photos: typeof m.photos === 'number' && m.photos > 0 ? Math.min(500, Math.floor(m.photos)) : MEMORY_PHOTOS,
+                voice: m.voice === true,
             };
         }
         return null;
@@ -255,6 +272,63 @@ const runPrune = async () => {
     await write('prune-done.json', { at: Date.now(), removed: before - indexedRows() });
 };
 
+/** How long each quiet phase of the memory check lasts: the laptop samples every 2 s. */
+const MEMORY_REST_MS = 20_000;
+const pause = (msWait: number) => new Promise<void>(resolve => setTimeout(resolve, msWait));
+
+/**
+ * The memory check (`bench.js memory`): what each big model costs, and that
+ * they take turns. Indexing is paused first; then, with the laptop sampling
+ * `dumpsys meminfo` and reading memory-phase.json:
+ *
+ *   rest        nothing loaded
+ *   reader      the newest `photos` photos read (ML Kit Latin, Devanagari, labels)
+ *   reader-off  readers freed
+ *   clip        the same photos encoded (CLIP's image model; the claim frees the readers)
+ *   clip-off    image model freed
+ *   voice       (with `voice`) the English speech model loaded, then freed (voice-off)
+ *
+ * Stores nothing: no row is written. Only file counts and times leave the phone.
+ */
+const runMemory = async (cmd: Extract<BenchCommand, { cmd: 'memory' }>) => {
+    IndexingService.pause();
+    await IndexingService.whenIdle();
+    const page = await CameraRoll.getPhotos({ first: cmd.photos, assetType: 'Photos' });
+    const uris = page.edges.map(e => e.node.image.uri);
+    const phases: Array<{ phase: string; ms: number; done: number }> = [];
+    const phase = async (name: string, work: () => Promise<number>) => {
+        await write('memory-phase.json', { at: Date.now(), phase: name });
+        const t0 = Date.now();
+        const done = await work();
+        phases.push({ phase: name, ms: ms(t0), done });
+    };
+    const rest = async () => {
+        await pause(MEMORY_REST_MS);
+        return 0;
+    };
+    const each = async (work: (uri: string) => Promise<unknown>) => {
+        let done = 0;
+        for (const uri of uris) if (await work(uri)) done++;
+        return done;
+    };
+
+    await freeIndexingModels();
+    await phase('rest', rest);
+    await phase('reader', () => each(uri => readWithPhotoReader(uri)));
+    await freeIndexingModels();
+    await phase('reader-off', rest);
+    await phase('clip', () => each(uri => encodeImage(uri)));
+    await freeIndexingModels();
+    await phase('clip-off', rest);
+    if (cmd.voice) {
+        await phase('voice', async () => ((await ensureSpeechModel('en')) ? 1 : 0) + (await rest()));
+        await releaseSpeechModel();
+        await phase('voice-off', rest);
+    }
+    await write('memory-phase.json', { at: Date.now(), phase: 'done' });
+    await write('memory-done.json', { at: Date.now(), photos: uris.length, phases });
+};
+
 let busy = false;
 
 const handle = async (cmd: BenchCommand) => {
@@ -262,6 +336,7 @@ const handle = async (cmd: BenchCommand) => {
     else if (cmd.cmd === 'privacy') await runPrivacy();
     else if (cmd.cmd === 'search') await runSearch(cmd);
     else if (cmd.cmd === 'prune') await runPrune();
+    else if (cmd.cmd === 'memory') await runMemory(cmd);
     await writeStatus();
 };
 

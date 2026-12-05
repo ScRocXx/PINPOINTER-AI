@@ -2,12 +2,15 @@
  * GallerySync.test.ts — unit tests for the gallery sync engine.
  *
  * Covers performQuickSync (foreground + fire-and-forget background phase),
- * performFullGallerySync (batched deep sync with cursor resume), and the
- * cursor / limit helpers.
+ * performFullGallerySync (batched deep sync with cursor resume), the
+ * per-photo steps (readPhoto reads the words, makeVectors makes the CLIP
+ * vectors in rounds, so the readers and the image model take turns in
+ * memory), the gates every loop waits at, and the cursor / limit helpers.
  *
  * Fakes: timers (the engine sleeps 200–500ms between batches), CameraRoll,
- * AsyncStorage, VisionPipeline.analyzeImage, and the real in-memory
- * op-sqlite mock behind src/database/*.
+ * AsyncStorage, VisionPipeline.analyzeImage, EmbeddingService.encodeImage
+ * (returns null, "no CLIP models", unless a test gives it a vector), and the
+ * real in-memory op-sqlite mock behind src/database/*.
  */
 import { CameraRoll } from '@react-native-camera-roll/camera-roll';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -20,9 +23,11 @@ import {
   clearSyncCursor,
   getGalleryTotalCount,
   backfillEmbeddings,
-  indexPhoto,
+  readPhoto,
+  makeVectors,
   __resetEncoderProven,
   QUICK_SYNC_LIMIT,
+  VECTOR_ROUND,
 } from '../GallerySync';
 import { analyzeImage } from '../VisionPipeline';
 import { encodeImage } from '../../services/EmbeddingService';
@@ -39,11 +44,12 @@ import {
   getFileState,
   markEmbedDone,
 } from '../../database';
-import { MAX_ATTEMPTS } from '../../database/fileState';
+import { CURRENT_EMBED_MODEL, MAX_ATTEMPTS } from '../../database/fileState';
 import { getDocumentByPath, getDocumentId } from '../../database/documents';
 import { getEmbedding } from '../../database/vectors';
 import { AppLogger } from '../AppLogger';
 import { QUIET_AFTER_MS, __resetInteractionGate, noteInteraction } from '../../services/InteractionGate';
+import { LOW_MEMORY_PAUSE_MS, __resetModelMemory, holdForSpeech, noteMemoryLow } from '../../services/ModelMemory';
 
 jest.mock('../VisionPipeline', () => ({
   analyzeImage: jest.fn(),
@@ -94,9 +100,12 @@ const visionResult = (uri: string, overrides = {}) => ({
   content: `ocr text for ${uri}`,
   search_index: ['ocr'],
   optimized_status: 'ok',
-  embedding: null,
   ...overrides,
 });
+
+/** Where `uri` comes in a mock's calls, as a global call order (for "read before encoded"). */
+const callOrder = (mock: jest.Mock, uri: string): number =>
+  mock.mock.invocationCallOrder[mock.mock.calls.findIndex((c) => c[0] === uri)];
 
 /** Run a full deep sync to completion under fake timers. */
 const runFullSync = async (
@@ -125,7 +134,11 @@ beforeEach(() => {
   clearIndex();
   __resetEncoderProven();
   __resetInteractionGate();
+  __resetModelMemory();
   analyzeImageMock.mockImplementation(async (uri: string) => visionResult(uri));
+  // default: no CLIP models, so no vectors (tests that need them give one)
+  encodeImageMock.mockReset();
+  encodeImageMock.mockResolvedValue(null);
   // default: empty gallery
   getPhotosMock.mockResolvedValue({
     edges: [],
@@ -352,15 +365,16 @@ describe('byte-identical copies (WhatsApp keeps several)', () => {
     delete NativeModules.PhotoReader;
   });
 
-  test('a copy takes its twin\'s words and vector instead of being read again', async () => {
+  test('a copy in the same round takes its twin\'s words and new vector: read once, encoded once', async () => {
     NativeModules.PhotoReader = { fingerprint: jest.fn(async () => 'abc:1234') };
     const vector = new Float32Array(512).fill(0.5);
-    analyzeImageMock.mockImplementation(async (uri: string) => visionResult(uri, { embedding: vector }));
+    encodeImageMock.mockResolvedValue(vector);
     mockGallery(2);
 
     await performQuickSync(jest.fn(), undefined, { background: false });
 
     expect(analyzeImageMock).toHaveBeenCalledTimes(1);
+    expect(encodeImageMock).toHaveBeenCalledTimes(1);
     expect(isFileIndexed(uriFor(0))).toBe(true);
     expect(isFileIndexed(uriFor(1))).toBe(true);
     const [first, copy] = [0, 1].map(i => getDocumentByPath(uriFor(i)));
@@ -369,19 +383,40 @@ describe('byte-identical copies (WhatsApp keeps several)', () => {
     expect(getFileState(uriFor(1))).toMatchObject({ ocr_status: 'done', embed_status: 'done', fingerprint: 'abc:1234' });
   });
 
-  test('a vector from an older model is not copied: the backfill encodes the copy', async () => {
+  test('a copy found later takes its twin\'s words and vector at once', async () => {
     NativeModules.PhotoReader = { fingerprint: jest.fn(async () => 'abc:1234') };
-    analyzeImageMock.mockImplementation(async (uri: string) => visionResult(uri, { embedding: new Float32Array(512).fill(0.5) }));
+    const vector = new Float32Array(512).fill(0.5);
+    encodeImageMock.mockResolvedValue(vector);
     mockGallery(1);
     await performQuickSync(jest.fn(), undefined, { background: false });
-    markEmbedDone(uriFor(0), 'old-model');
+    encodeImageMock.mockClear();
 
     mockGallery(2);
     await performQuickSync(jest.fn(), undefined, { background: false });
 
     expect(analyzeImageMock).toHaveBeenCalledTimes(1);
-    expect(getFileState(uriFor(1))).toMatchObject({ ocr_status: 'done', embed_status: 'pending' });
-    expect(getEmbedding(getDocumentId(uriFor(1))!)).toBeNull();
+    expect(encodeImageMock).not.toHaveBeenCalled();
+    expect(getEmbedding(getDocumentId(uriFor(1))!)).toEqual(vector);
+  });
+
+  test('a vector from an older model is not copied: the round encodes the photo once and the copy takes that', async () => {
+    NativeModules.PhotoReader = { fingerprint: jest.fn(async () => 'abc:1234') };
+    encodeImageMock.mockResolvedValue(new Float32Array(512).fill(0.5));
+    mockGallery(1);
+    await performQuickSync(jest.fn(), undefined, { background: false });
+    markEmbedDone(uriFor(0), 'old-model');
+    const fresh = new Float32Array(512).fill(0.7);
+    encodeImageMock.mockClear();
+    encodeImageMock.mockResolvedValue(fresh);
+
+    mockGallery(2);
+    await performQuickSync(jest.fn(), undefined, { background: false });
+
+    expect(analyzeImageMock).toHaveBeenCalledTimes(1);
+    expect(encodeImageMock).toHaveBeenCalledTimes(1);
+    expect(getEmbedding(getDocumentId(uriFor(0))!)).toEqual(fresh);
+    expect(getEmbedding(getDocumentId(uriFor(1))!)).toEqual(fresh);
+    expect(getFileState(uriFor(1))).toMatchObject({ ocr_status: 'done', embed_status: 'done', embed_model: CURRENT_EMBED_MODEL });
   });
 
   test('different files are each read', async () => {
@@ -416,6 +451,47 @@ describe('stepping aside while the phone is in use', () => {
     await jest.advanceTimersByTimeAsync(100);
     cancel.current = true;
     await jest.advanceTimersByTimeAsync(1000);
+
+    await expect(p).resolves.toEqual({ processed: 0, wasCancelled: true });
+    expect(analyzeImageMock).not.toHaveBeenCalled();
+  });
+
+  test('indexing waits while the voice model is in memory, then carries on', async () => {
+    mockGallery(3);
+    await holdForSpeech(true);
+    const p = performQuickSync(jest.fn(), undefined, { background: false });
+
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(analyzeImageMock).not.toHaveBeenCalled();
+
+    await holdForSpeech(false);
+    await jest.advanceTimersByTimeAsync(1_000);
+    await expect(p).resolves.toMatchObject({ processed: 3, wasCancelled: false });
+    expect(analyzeImageMock).toHaveBeenCalledTimes(3);
+  });
+
+  test('after Android says memory is low, indexing waits, then carries on', async () => {
+    mockGallery(3);
+    noteMemoryLow('test');
+    const p = performQuickSync(jest.fn(), undefined, { background: false });
+
+    await jest.advanceTimersByTimeAsync(LOW_MEMORY_PAUSE_MS - 1_000);
+    expect(analyzeImageMock).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(2_000);
+    await expect(p).resolves.toMatchObject({ processed: 3, wasCancelled: false });
+    expect(analyzeImageMock).toHaveBeenCalledTimes(3);
+  });
+
+  test('stopping deep sync while it waits for the voice model ends the job', async () => {
+    mockGallery(25);
+    const cancel = { current: false };
+    await holdForSpeech(true);
+    const p = performFullGallerySync(jest.fn(), cancel);
+    p.catch(() => {});
+    await jest.advanceTimersByTimeAsync(3_000);
+    cancel.current = true;
+    await jest.advanceTimersByTimeAsync(2_000);
 
     await expect(p).resolves.toEqual({ processed: 0, wasCancelled: true });
     expect(analyzeImageMock).not.toHaveBeenCalled();
@@ -592,21 +668,22 @@ describe('performFullGallerySync', () => {
     expect(await loadSavedCursor()).toBeUndefined();
   });
 
-  test('indexes the embedding when analyzeImage returns one', async () => {
+  test('makes each photo\'s vector after reading it', async () => {
     const embedding = new Float32Array([0.1, 0.2, 0.3]);
-    analyzeImageMock.mockResolvedValue(visionResult(uriFor(0), { embedding }));
+    encodeImageMock.mockResolvedValue(embedding);
     const embeddingSpy = jest.spyOn(DatabaseVectors, 'indexEmbedding');
     mockGallery(1);
 
     await runFullSync(jest.fn());
 
+    expect(encodeImageMock).toHaveBeenCalledWith(uriFor(0));
     expect(embeddingSpy).toHaveBeenCalledTimes(1);
     expect(embeddingSpy).toHaveBeenCalledWith(expect.any(Number), embedding);
     expect(getEmbeddingCount()).toBe(1);
   });
 
   test('a vector that fails to save is recorded as failed, not done', async () => {
-    analyzeImageMock.mockResolvedValue(visionResult(uriFor(0), { embedding: new Float32Array(512) }));
+    encodeImageMock.mockResolvedValue(new Float32Array(512));
     jest.spyOn(DatabaseVectors, 'indexEmbedding').mockReturnValue(false);
     mockGallery(1);
 
@@ -748,83 +825,192 @@ describe('backfillEmbeddings', () => {
   });
 });
 
+// ─── vector rounds ──────────────────────────────────────────────────────────
+
+describe('vector rounds: the photo readers and the image model take turns', () => {
+  const vec = () => new Float32Array(512).fill(0.03);
+
+  test('quick sync reads every photo first, then makes their vectors', async () => {
+    encodeImageMock.mockResolvedValue(vec());
+    mockGallery(5);
+
+    await performQuickSync(jest.fn(), undefined, { background: false });
+
+    expect(analyzeImageMock).toHaveBeenCalledTimes(5);
+    expect(encodeImageMock).toHaveBeenCalledTimes(5);
+    expect(Math.max(...analyzeImageMock.mock.invocationCallOrder))
+      .toBeLessThan(Math.min(...encodeImageMock.mock.invocationCallOrder));
+    expect(getEmbeddingCount()).toBe(5);
+    expect([0, 1, 2, 3, 4].every((i) => getFileState(uriFor(i))?.embed_status === 'done')).toBe(true);
+  });
+
+  test(`deep sync makes the vectors every ${VECTOR_ROUND} photos read, and the rest at the end`, async () => {
+    encodeImageMock.mockResolvedValue(vec());
+    mockGallery(VECTOR_ROUND + 10);
+
+    await runFullSync(jest.fn());
+
+    expect(encodeImageMock).toHaveBeenCalledTimes(VECTOR_ROUND + 10);
+    // the first round starts after its last photo is read, and ends before the next photo is
+    expect(callOrder(encodeImageMock, uriFor(0))).toBeGreaterThan(callOrder(analyzeImageMock, uriFor(VECTOR_ROUND - 1)));
+    expect(callOrder(encodeImageMock, uriFor(VECTOR_ROUND - 1))).toBeLessThan(callOrder(analyzeImageMock, uriFor(VECTOR_ROUND)));
+    // the last photos get theirs at the end
+    expect(callOrder(encodeImageMock, uriFor(VECTOR_ROUND))).toBeGreaterThan(callOrder(analyzeImageMock, uriFor(VECTOR_ROUND + 9)));
+    expect(getEmbeddingCount()).toBe(VECTOR_ROUND + 10);
+  });
+
+  test('a stopped deep sync leaves the vectors of its round to the backfill', async () => {
+    encodeImageMock.mockResolvedValue(vec());
+    mockGallery(20);
+    const cancelRef = { current: false };
+    const onProgress = jest.fn((count: number) => {
+      if (count >= 15) cancelRef.current = true;
+    });
+
+    await runFullSync(onProgress, cancelRef);
+
+    expect(encodeImageMock).not.toHaveBeenCalled();
+    expect(getFileState(uriFor(0))).toMatchObject({ ocr_status: 'done', embed_status: 'pending' });
+    const p = backfillEmbeddings();
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(await p).toBe(15);
+  });
+
+  test('without the image model, a round gives up after 5 tries and later rounds leave vectors to the backfill', async () => {
+    mockGallery(VECTOR_ROUND + 10); // encodeImage returns null: no CLIP models
+
+    const result = await runFullSync(jest.fn());
+
+    expect(result).toEqual({ processed: VECTOR_ROUND + 10, wasCancelled: false });
+    expect(getIndexedCount()).toBe(VECTOR_ROUND + 10);
+    expect(encodeImageMock).toHaveBeenCalledTimes(5);
+    expect(getFileState(uriFor(0))).toMatchObject({ embed_status: 'pending', attempts: 0 });
+  });
+});
+
+describe('makeVectors', () => {
+  const vec = () => new Float32Array(512).fill(0.04);
+
+  test('makes and records the vectors of photos whose words are read', async () => {
+    for (let i = 0; i < 3; i++) await readPhoto(uriFor(i));
+    encodeImageMock.mockResolvedValue(vec());
+
+    expect(await makeVectors([0, 1, 2].map(uriFor))).toBe(3);
+
+    expect(getEmbeddingCount()).toBe(3);
+    expect(getFileState(uriFor(2))).toMatchObject({ ocr_status: 'done', embed_status: 'done', embed_model: CURRENT_EMBED_MODEL });
+  });
+
+  test('does nothing once stopped', async () => {
+    await readPhoto(uriFor(0));
+    encodeImageMock.mockResolvedValue(vec());
+
+    expect(await makeVectors([uriFor(0)], { current: true })).toBe(0);
+    expect(encodeImageMock).not.toHaveBeenCalled();
+  });
+
+  test('waits while the voice model is in memory', async () => {
+    await readPhoto(uriFor(0));
+    encodeImageMock.mockResolvedValue(vec());
+    await holdForSpeech(true);
+
+    const p = makeVectors([uriFor(0)]);
+    await jest.advanceTimersByTimeAsync(5_000);
+    expect(encodeImageMock).not.toHaveBeenCalled();
+
+    await holdForSpeech(false);
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(await p).toBe(1);
+  });
+
+  test('a photo whose text row is gone is started over', async () => {
+    encodeImageMock.mockResolvedValue(vec());
+
+    expect(await makeVectors(['file:///gallery/gone.jpg'])).toBe(0);
+
+    expect(encodeImageMock).not.toHaveBeenCalled();
+    expect(getFileState('file:///gallery/gone.jpg')).toMatchObject({ ocr_status: 'failed', last_error: 'indexed row missing' });
+  });
+});
+
 // ─── per-file state (files table) ───────────────────────────────────────────
 
-describe('indexPhoto — per-file, per-stage state', () => {
+describe('readPhoto and makeVectors — per-file, per-stage state', () => {
   const vec = () => new Float32Array(512).fill(0.02);
 
-  test('a new photo gets OCR, a text row and its vector, all recorded', async () => {
-    analyzeImageMock.mockResolvedValue(visionResult(uriFor(0), { embedding: vec() }));
-
-    expect(await indexPhoto(uriFor(0), 1000)).toBe('indexed');
+  test('a new photo gets OCR and a text row, and its vector in the round after', async () => {
+    expect(await readPhoto(uriFor(0), 1000)).toEqual({ outcome: 'indexed', needsVector: true });
 
     expect(isFileIndexed(uriFor(0))).toBe(true);
+    expect(encodeImageMock).not.toHaveBeenCalled(); // made later, in a round
+    expect(getFileState(uriFor(0))).toMatchObject({ mtime: 1000, ocr_status: 'done', embed_status: 'pending', attempts: 0 });
+
+    encodeImageMock.mockResolvedValue(vec());
+    expect(await makeVectors([uriFor(0)])).toBe(1);
     expect(getEmbeddingCount()).toBe(1);
-    expect(getFileState(uriFor(0))).toMatchObject({
-      mtime: 1000, ocr_status: 'done', embed_status: 'done', attempts: 0,
-    });
+    expect(getFileState(uriFor(0))).toMatchObject({ mtime: 1000, ocr_status: 'done', embed_status: 'done', attempts: 0 });
   });
 
   test('a finished photo is skipped without any ML work', async () => {
-    analyzeImageMock.mockResolvedValue(visionResult(uriFor(0), { embedding: vec() }));
-    await indexPhoto(uriFor(0), 1000);
+    encodeImageMock.mockResolvedValue(vec());
+    await readPhoto(uriFor(0), 1000);
+    await makeVectors([uriFor(0)]);
     analyzeImageMock.mockClear();
+    encodeImageMock.mockClear();
 
-    expect(await indexPhoto(uriFor(0), 1000)).toBe('skipped');
+    expect(await readPhoto(uriFor(0), 1000)).toEqual({ outcome: 'skipped', needsVector: false });
     expect(analyzeImageMock).not.toHaveBeenCalled();
     expect(encodeImageMock).not.toHaveBeenCalled();
   });
 
-  test('a photo with text but no vector gets only the embedding, not OCR again', async () => {
-    await indexPhoto(uriFor(0)); // encoder returned nothing: vector pending
+  test('a photo with text but no vector is not read again: only its vector is still needed', async () => {
+    await readPhoto(uriFor(0)); // no vector yet
     analyzeImageMock.mockClear();
-    encodeImageMock.mockResolvedValue(vec());
 
-    expect(await indexPhoto(uriFor(0))).toBe('embedded');
-
+    expect(await readPhoto(uriFor(0))).toEqual({ outcome: 'skipped', needsVector: true });
     expect(analyzeImageMock).not.toHaveBeenCalled();
-    expect(encodeImageMock).toHaveBeenCalledWith(uriFor(0));
-    expect(getEmbeddingCount()).toBe(1);
-    expect(getFileState(uriFor(0))?.embed_status).toBe('done');
   });
 
   test('missing vectors before the encoder has ever worked do not use up retries', async () => {
-    encodeImageMock.mockResolvedValue(null); // e.g. CLIP models not installed
-    await indexPhoto(uriFor(0));
-    for (let i = 0; i < MAX_ATTEMPTS + 1; i++) await indexPhoto(uriFor(0));
+    await readPhoto(uriFor(0)); // encodeImage returns null: e.g. CLIP models not installed
+    for (let i = 0; i < MAX_ATTEMPTS + 1; i++) await makeVectors([uriFor(0)]);
 
+    expect(encodeImageMock).toHaveBeenCalledTimes(MAX_ATTEMPTS + 1);
     expect(getFileState(uriFor(0))).toMatchObject({ embed_status: 'pending', attempts: 0 });
   });
 
   test('once the encoder has worked, a photo that keeps failing to encode is capped', async () => {
-    analyzeImageMock.mockResolvedValueOnce(visionResult(uriFor(9), { embedding: vec() }));
-    await indexPhoto(uriFor(9)); // proves the encoder works
-    encodeImageMock.mockResolvedValue(null);
-    await indexPhoto(uriFor(0)); // OCR ok, vector missing → attempt 1
+    await readPhoto(uriFor(9));
+    encodeImageMock.mockResolvedValueOnce(vec());
+    await makeVectors([uriFor(9)]); // proves the encoder works
 
-    for (let i = 0; i < MAX_ATTEMPTS + 2; i++) await indexPhoto(uriFor(0));
+    for (let i = 0; i < MAX_ATTEMPTS + 2; i++) {
+      const read = await readPhoto(uriFor(0));
+      if (read.needsVector) await makeVectors([uriFor(0)]);
+    }
 
     expect(getFileState(uriFor(0))).toMatchObject({ embed_status: 'failed', attempts: MAX_ATTEMPTS });
-    expect(encodeImageMock).toHaveBeenCalledTimes(MAX_ATTEMPTS - 1);
+    expect(encodeImageMock).toHaveBeenCalledTimes(1 + MAX_ATTEMPTS);
   });
 
   test(`a photo whose OCR keeps failing is retried ${MAX_ATTEMPTS} times, then left alone until edited`, async () => {
     analyzeImageMock.mockRejectedValue(new Error('corrupt image'));
 
-    for (let i = 0; i < MAX_ATTEMPTS + 2; i++) await indexPhoto(uriFor(0), 1000);
+    for (let i = 0; i < MAX_ATTEMPTS + 2; i++) await readPhoto(uriFor(0), 1000);
 
     expect(analyzeImageMock).toHaveBeenCalledTimes(MAX_ATTEMPTS);
     expect(getFileState(uriFor(0))).toMatchObject({ ocr_status: 'failed', attempts: MAX_ATTEMPTS, last_error: 'corrupt image' });
+    expect(await readPhoto(uriFor(0), 1000)).toEqual({ outcome: 'skipped', needsVector: false });
 
     analyzeImageMock.mockResolvedValue(visionResult(uriFor(0)));
-    expect(await indexPhoto(uriFor(0), 2000)).toBe('indexed');
+    expect(await readPhoto(uriFor(0), 2000)).toEqual({ outcome: 'indexed', needsVector: true });
   });
 
   test('an edited photo is OCRed again', async () => {
-    await indexPhoto(uriFor(0), 1000);
+    await readPhoto(uriFor(0), 1000);
     analyzeImageMock.mockResolvedValue(visionResult(uriFor(0), { content: 'new text' }));
 
-    expect(await indexPhoto(uriFor(0), 2000)).toBe('indexed');
+    expect((await readPhoto(uriFor(0), 2000)).outcome).toBe('indexed');
     expect(analyzeImageMock).toHaveBeenCalledTimes(2);
   });
 
@@ -832,7 +1018,7 @@ describe('indexPhoto — per-file, per-stage state', () => {
     jest.spyOn(DatabaseDocuments, 'indexDocument').mockReturnValue(null);
     const rollbackSpy = jest.spyOn(DatabaseTransactions, 'rollbackTransaction');
 
-    expect(await indexPhoto(uriFor(0))).toBe('failed');
+    expect(await readPhoto(uriFor(0))).toEqual({ outcome: 'failed', needsVector: false });
 
     expect(rollbackSpy).toHaveBeenCalledTimes(1);
     expect(getFileState(uriFor(0))).toMatchObject({ ocr_status: 'failed', attempts: 1 });
@@ -850,7 +1036,7 @@ describe('indexPhoto — per-file, per-stage state', () => {
   });
 
   test('backfill records the vector in file state', async () => {
-    await indexPhoto(uriFor(0));
+    await readPhoto(uriFor(0));
     encodeImageMock.mockResolvedValue(vec());
     const p = backfillEmbeddings();
     await jest.advanceTimersByTimeAsync(60_000);
@@ -860,15 +1046,32 @@ describe('indexPhoto — per-file, per-stage state', () => {
   });
 
   test('backfill re-encodes vectors from an older model', async () => {
-    analyzeImageMock.mockResolvedValue(visionResult(uriFor(0), { embedding: vec() }));
-    await indexPhoto(uriFor(0));
-    markEmbedDone(uriFor(0), 'old-model');
     encodeImageMock.mockResolvedValue(vec());
+    await readPhoto(uriFor(0));
+    await makeVectors([uriFor(0)]);
+    markEmbedDone(uriFor(0), 'old-model');
     const p = backfillEmbeddings();
     await jest.advanceTimersByTimeAsync(60_000);
 
     expect(await p).toBe(1);
     expect(getEmbeddingCount()).toBe(1);
     expect(getFileState(uriFor(0))?.embed_model).not.toBe('old-model');
+  });
+
+  test('backfill gives a copy the vector its twin just got instead of encoding it again', async () => {
+    NativeModules.PhotoReader = { fingerprint: jest.fn(async () => 'same:99') };
+    try {
+      await readPhoto(uriFor(0));
+      await readPhoto(uriFor(1)); // a copy: takes the words, no vector yet
+      encodeImageMock.mockResolvedValue(vec());
+      const p = backfillEmbeddings();
+      await jest.advanceTimersByTimeAsync(60_000);
+
+      expect(await p).toBe(2);
+      expect(encodeImageMock).toHaveBeenCalledTimes(1);
+      expect(getEmbedding(getDocumentId(uriFor(0))!)).toEqual(getEmbedding(getDocumentId(uriFor(1))!));
+    } finally {
+      delete NativeModules.PhotoReader;
+    }
   });
 });

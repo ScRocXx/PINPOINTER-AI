@@ -53,7 +53,9 @@ import kotlin.math.roundToInt
  *    misreadings);
  *  - labels the same bitmap (what the photo shows) when it holds little text
  *    (`labelBelowChars`): ML Kit's file loader would decode the full 12 MP
- *    original for that, about 48 MB, which a 2 GB phone can't spare.
+ *    original for that, about 48 MB, which a 2 GB phone can't spare;
+ *  - frees the recognizers and the labeler on request (`release`), so they and
+ *    CLIP's image model are never in memory together (src/services/ModelMemory.ts).
  */
 class PhotoReaderModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -236,6 +238,32 @@ class PhotoReaderModule(reactContext: ReactApplicationContext) : ReactContextBas
     }
 
     /**
+     * Closes the recognizers and the labeler, so their models leave memory;
+     * the next read creates them again. Runs on the worker thread, after any
+     * read already queued, so it never closes a recognizer under a photo.
+     * Resolves true when something was freed.
+     */
+    @ReactMethod
+    fun release(promise: Promise) {
+        worker.execute {
+            val loaded = latin != null || devanagari != null || labeler != null
+            closeAll()
+            if (loaded) Log.i(TAG, "Photo readers freed")
+            promise.resolve(loaded)
+        }
+    }
+
+    /** Only on the worker thread (or once it has stopped). */
+    private fun closeAll() {
+        try { latin?.close() } catch (e: Exception) { Log.w(TAG, "Closing the Latin reader failed", e) }
+        try { devanagari?.close() } catch (e: Exception) { Log.w(TAG, "Closing the Devanagari reader failed", e) }
+        try { labeler?.close() } catch (e: Exception) { Log.w(TAG, "Closing the labeler failed", e) }
+        latin = null
+        devanagari = null
+        labeler = null
+    }
+
+    /**
      * The file's size in bytes from the file system, or -1 when it can't be
      * known. Not counted by skipping: FileInputStream.skip() moves past the
      * end of a file without complaint, so a skip loop never ends.
@@ -296,12 +324,7 @@ class PhotoReaderModule(reactContext: ReactApplicationContext) : ReactContextBas
     override fun invalidate() {
         worker.shutdownNow()
         recognizerThread.shutdownNow()
-        try { latin?.close() } catch (_: Exception) { }
-        try { devanagari?.close() } catch (_: Exception) { }
-        try { labeler?.close() } catch (_: Exception) { }
-        latin = null
-        devanagari = null
-        labeler = null
+        closeAll()
         super.invalidate()
     }
 }

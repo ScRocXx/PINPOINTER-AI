@@ -198,6 +198,24 @@ export const findTwin = (fingerprint: string, exceptUri: string): string | null 
   }
 };
 
+/**
+ * Another file with these exact bytes that already has a vector from the
+ * current model, or null. A copy read in the same round as its twin takes the
+ * twin's vector instead of being encoded again (GallerySync's vector rounds).
+ */
+export const findTwinWithVector = (fingerprint: string, exceptUri: string): string | null => {
+  try {
+    const row = getDb().executeSync(
+      "SELECT uri FROM files WHERE fingerprint = ? AND uri != ? AND embed_status = 'done' AND embed_model = ? LIMIT 1",
+      [fingerprint, exceptUri, CURRENT_EMBED_MODEL],
+    )?.rows?.[0] as { uri?: string } | undefined;
+    return typeof row?.uri === 'string' ? row.uri : null;
+  } catch (e) {
+    AppLogger.warn('DB', 'findTwinWithVector failed:', e);
+    return null;
+  }
+};
+
 /** The fingerprints known for these files (files without one are left out). */
 export const fingerprintsFor = (uris: ReadonlyArray<string>): Map<string, string> => {
   const out = new Map<string, string>();

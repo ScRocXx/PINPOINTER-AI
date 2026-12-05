@@ -1,14 +1,18 @@
 package com.pinpointer.app
 
+import android.app.ActivityManager
 import android.app.job.JobInfo
 import android.app.job.JobScheduler
+import android.content.ComponentCallbacks2
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.Build
+import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
@@ -19,6 +23,10 @@ import com.facebook.react.bridge.ReactMethod
  * Schedules IndexingJobService as a periodic job that only runs while the
  * phone is charging and the battery and storage aren't low, so a first sync
  * of thousands of photos never drains a weak battery.
+ *
+ * Also the phone's state for DeviceGate (battery, heat, memory), and
+ * Android's memory warnings for ModelMemory: on a real one (MemoryWarning) it
+ * tells JS, which frees the big models and lets indexing wait a little.
  */
 class IndexingSchedulerModule(reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
@@ -27,9 +35,47 @@ class IndexingSchedulerModule(reactContext: ReactApplicationContext) :
         const val JOB_ID = 4711
         private const val INTERVAL_MS = 6L * 60 * 60 * 1000 // at most every 6 hours
         private const val FLEX_MS = 2L * 60 * 60 * 1000
+        /** Must match MEMORY_LOW_EVENT in src/services/ModelMemory.ts. */
+        const val MEMORY_LOW_EVENT = "PinpointerMemoryLow"
+        private const val TAG = "IndexingScheduler"
     }
 
     override fun getName() = "IndexingScheduler"
+
+    private val memoryWarnings = object : ComponentCallbacks2 {
+        override fun onTrimMemory(level: Int) {
+            if (MemoryWarning.shouldFree(level)) tellJs(level)
+        }
+
+        @Deprecated("Deprecated in Java")
+        @Suppress("DEPRECATION") // the level onLowMemory stands for; still sent before Android 14
+        override fun onLowMemory() = tellJs(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+
+        override fun onConfigurationChanged(newConfig: Configuration) = Unit
+    }
+
+    init {
+        reactContext.registerComponentCallbacks(memoryWarnings)
+    }
+
+    private fun tellJs(level: Int) {
+        try {
+            if (!reactApplicationContext.hasActiveReactInstance()) return
+            Log.w(TAG, "Memory warning (level $level): asking JS to free the models")
+            reactApplicationContext.emitDeviceEvent(MEMORY_LOW_EVENT, Arguments.createMap().apply { putInt("level", level) })
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not pass on the memory warning", e)
+        }
+    }
+
+    override fun invalidate() {
+        try {
+            reactApplicationContext.unregisterComponentCallbacks(memoryWarnings)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not stop listening for memory warnings", e)
+        }
+        super.invalidate()
+    }
 
     private val scheduler: JobScheduler
         get() = reactApplicationContext.getSystemService(Context.JOB_SCHEDULER_SERVICE) as JobScheduler
@@ -75,7 +121,9 @@ class IndexingSchedulerModule(reactContext: ReactApplicationContext) :
     /**
      * Battery level, charging, battery temperature and Android's thermal status
      * (API 29+, else -1), read without a listener (the battery broadcast is
-     * sticky). Indexing pauses on a hot or nearly flat phone (services/DeviceGate).
+     * sticky), plus Android's low-memory flag and the free memory. Indexing
+     * pauses on a hot or nearly flat phone (services/DeviceGate) and frees its
+     * models when memory is low (services/ModelMemory).
      */
     @ReactMethod
     fun getDeviceState(promise: Promise) {
@@ -96,6 +144,10 @@ class IndexingSchedulerModule(reactContext: ReactApplicationContext) :
             )
             state.putDouble("temperatureC", if (tenths > 0) tenths / 10.0 else -1.0)
             state.putInt("thermalStatus", if (Build.VERSION.SDK_INT >= 29) power.currentThermalStatus else -1)
+            val memory = ActivityManager.MemoryInfo()
+            (ctx.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).getMemoryInfo(memory)
+            state.putBoolean("lowMemory", memory.lowMemory)
+            state.putInt("availMemMb", (memory.availMem / (1024 * 1024)).toInt())
             promise.resolve(state)
         } catch (e: Exception) {
             promise.reject("DEVICE_STATE", e.message, e)

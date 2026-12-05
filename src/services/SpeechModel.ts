@@ -13,6 +13,11 @@
  *   start. The Hindi model then gets the person's own words (VoiceHotwords).
  * - Someone who has used voice search before gets it loaded shortly after
  *   start, as before, so their mic answers at once (`warmUpForVoiceUsers`).
+ * - While it is loaded, indexing frees its own models and waits
+ *   (ModelMemory.holdForSpeech): Whisper on top of the photo readers took the
+ *   app to 1.15 GB on a phone. When indexing is waiting for it, the model is
+ *   freed a minute after the last voice search instead of five, and at once
+ *   when Android says memory is low (never mid-recording).
  *
  * A plain TypeScript singleton (no React), like IndexingService: hooks and
  * screens subscribe to its state.
@@ -21,6 +26,7 @@ import { NativeModules } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AppLogger } from '../utils/AppLogger';
 import { refreshHotwordsIfStale } from './VoiceHotwords';
+import { holdForSpeech, isIndexingWaiting, onIndexingWaiting, onMemoryLow } from './ModelMemory';
 
 /** idle: not loaded yet, loads on first use. failed: the last load did not work. */
 export type SpeechModelState = 'idle' | 'loading' | 'ready' | 'failed';
@@ -37,26 +43,61 @@ export const VOICE_USED_KEY = 'pinpointer.voice.used';
  * on the mic loads it again (about 4 s, "Getting voice search ready…").
  */
 export const SPEECH_IDLE_UNLOAD_MS = 5 * 60 * 1000;
+/** …and after this long when indexing is waiting for the memory it holds. */
+export const SPEECH_IDLE_UNLOAD_WHILE_INDEXING_MS = 60 * 1000;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
+let lastUsedAt = 0;
 
-const unloadIdle = async () => {
+const freeModel = async (why: string) => {
+  if (idleTimer) clearTimeout(idleTimer);
   idleTimer = null;
   if (state !== 'ready' || loading) return;
   try {
     const freed = await NativeModules.SherpaOnnxModule.releaseSTT?.();
-    if (freed === false) return; // recording: try again after the next use
+    if (freed === false) {
+      // Recording right now: the countdown starts again, so it is never left loaded for good.
+      noteSpeechUsed();
+      return;
+    }
     loadedLang = null;
     setState('idle');
-    AppLogger.info('SpeechModel', 'Speech model freed after 5 minutes without voice search');
+    AppLogger.info('SpeechModel', `Speech model freed ${why}`);
+    await holdForSpeech(false);
   } catch (e) {
     AppLogger.warn('SpeechModel', 'Speech model unload failed', e);
   }
 };
 
+const idleDelay = () => (isIndexingWaiting() ? SPEECH_IDLE_UNLOAD_WHILE_INDEXING_MS : SPEECH_IDLE_UNLOAD_MS);
+
+/** (Re)starts the idle countdown from the last use, shorter while indexing waits. */
+const scheduleIdleUnload = () => {
+  if (idleTimer) clearTimeout(idleTimer);
+  const delay = idleDelay();
+  idleTimer = setTimeout(
+    () => freeModel(`after ${delay / 60000} minute${delay === 60000 ? '' : 's'} without voice search`),
+    Math.max(0, lastUsedAt + delay - Date.now()),
+  );
+};
+
 /** Voice search just used the model: restart the idle countdown. */
 const noteSpeechUsed = () => {
-  if (idleTimer) clearTimeout(idleTimer);
-  idleTimer = setTimeout(unloadIdle, SPEECH_IDLE_UNLOAD_MS);
+  lastUsedAt = Date.now();
+  scheduleIdleUnload();
+};
+
+let memoryHooked = false;
+
+/** Indexing waiting for the memory makes the countdown shorter; low memory frees the model now. */
+const hookIntoModelMemory = () => {
+  if (memoryHooked) return;
+  memoryHooked = true;
+  onIndexingWaiting(() => {
+    if (state === 'ready' && !loading && idleTimer) scheduleIdleUnload();
+  });
+  onMemoryLow(() => {
+    freeModel('because memory is low').catch(() => undefined);
+  });
 };
 
 let state: SpeechModelState = 'idle';
@@ -109,8 +150,11 @@ export const ensureSpeechModel = (lang: VoiceLanguage = 'en'): Promise<boolean> 
   }
   setState('loading');
   loadingLang = lang;
+  hookIntoModelMemory();
   loading = (async () => {
     try {
+      // Indexing lets go of its models first, so they and this one are never loaded together.
+      await holdForSpeech(true);
       AppLogger.info('SpeechModel', `Loading the speech model (${lang === 'hi' ? 'Hindi' : 'Whisper Base'})...`);
       await NativeModules.SherpaOnnxModule.initSTT(lang);
       loadedLang = lang;
@@ -122,6 +166,7 @@ export const ensureSpeechModel = (lang: VoiceLanguage = 'en'): Promise<boolean> 
       AppLogger.error('SpeechModel', 'Failed to load the speech model', error);
       loadedLang = null;
       setState('failed');
+      await holdForSpeech(false);
       return false;
     } finally {
       loading = null;
@@ -130,6 +175,9 @@ export const ensureSpeechModel = (lang: VoiceLanguage = 'en'): Promise<boolean> 
   })();
   return loading;
 };
+
+/** Frees the speech model now (unless it is recording). The bench's memory check uses it. */
+export const releaseSpeechModel = (): Promise<void> => freeModel('on request');
 
 /** Remembers that this person uses voice search (see `warmUpForVoiceUsers`). */
 export const noteVoiceSearchUsed = async (): Promise<void> => {
@@ -159,6 +207,8 @@ export const warmUpForVoiceUsers = async (lang: VoiceLanguage = 'en'): Promise<b
 export const __resetSpeechModel = () => {
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = null;
+  lastUsedAt = 0;
+  memoryHooked = false;
   state = 'idle';
   loading = null;
   loadedLang = null;

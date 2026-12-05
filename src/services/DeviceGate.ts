@@ -10,9 +10,12 @@
  * each file, next to InteractionGate. The state is read from native
  * (IndexingScheduler.getDeviceState) at most every REFRESH_MS, in the
  * background, so the usual case adds no await. Unknown readings never block.
+ * The same reading carries Android's low-memory flag, passed on to
+ * ModelMemory (which frees the models and makes indexing wait a little).
  */
 import { NativeModules } from 'react-native';
 import { AppLogger } from '../utils/AppLogger';
+import { noteMemoryLow } from './ModelMemory';
 
 export interface DeviceState {
     /** 0–100, or -1 when unknown. */
@@ -22,6 +25,14 @@ export interface DeviceState {
     temperatureC: number;
     /** PowerManager thermal status (0 none … 6 shutdown), -1 before Android 10. */
     thermalStatus: number;
+    /**
+     * Android's own "memory is low" flag (ActivityManager.MemoryInfo.lowMemory):
+     * it is about to close apps. Indexing then frees its models and waits a
+     * little (ModelMemory). Missing from older native builds.
+     */
+    lowMemory?: boolean;
+    /** Memory the phone has free, in MB (-1 when unknown). For logs and the bench. */
+    availMemMb?: number;
 }
 
 export type PauseReason = 'heat' | 'battery';
@@ -66,6 +77,8 @@ export const refreshDeviceState = (): Promise<void> => {
         try {
             const s = (await NativeModules.IndexingScheduler?.getDeviceState?.()) as DeviceState | undefined;
             if (!s) return;
+            // Android is about to close apps: free the models and let indexing wait (ModelMemory).
+            if (s.lowMemory) noteMemoryLow(`${s.availMemMb ?? '?'} MB free`);
             const next = deviceVerdict(s, reason);
             if (next !== reason) {
                 AppLogger.info('DeviceGate', next ? `Indexing waits: ${next} (${s.temperatureC} °C, ${s.batteryPct}%)` : 'Indexing goes on');

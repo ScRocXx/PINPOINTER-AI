@@ -19,6 +19,7 @@ try {
 // ─── NativeModules stubs ─────────────────────────────────────────────────────
 // These mirror the REAL native surface used in src/:
 //   EmbeddingService  → MobileCLIPModule.encodeImage / encodeText
+//   ModelMemory       → MobileCLIPModule.unloadVision (PhotoReader is set per test)
 //   DocumentPipeline  → NativePdfModule.getPdfInfo / rasterizePages / cleanupCache
 //   ModelService, useVoiceRecording → SherpaOnnxModule (STT)
 //   useDocumentSync, usePinpointer, screens → StorageModule
@@ -30,6 +31,7 @@ Object.assign(NativeModules, {
     encodeText: jest.fn(async () => []),
     warmUpText: jest.fn(async () => true),
     unloadText: jest.fn(async () => true),
+    unloadVision: jest.fn(async () => true),
   },
   NativePdfModule: {
     getPdfInfo: jest.fn(async () => ({ pageCount: 0, title: '' })),
@@ -48,7 +50,7 @@ Object.assign(NativeModules, {
     schedule: jest.fn(async () => true),
     cancel: jest.fn(async () => true),
     isScheduled: jest.fn(async () => true),
-    getDeviceState: jest.fn(async () => ({ batteryPct: 80, charging: true, temperatureC: 33, thermalStatus: 0 })),
+    getDeviceState: jest.fn(async () => ({ batteryPct: 80, charging: true, temperatureC: 33, thermalStatus: 0, lowMemory: false, availMemMb: 1200 })),
   },
   StorageModule: {
     openPDF: jest.fn(),

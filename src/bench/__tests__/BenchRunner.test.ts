@@ -6,10 +6,11 @@ import RNFS from 'react-native-fs';
 import { CameraRoll } from '@react-native-camera-roll/camera-roll';
 import { BENCH_DIR, benchIdOf, parseCommand, startBench, unmaskedNumberShapes } from '../BenchRunner';
 import { BENCH_BUILD } from '../benchFlag';
-import { setupDatabase } from '../../database';
+import { getIndexedCount, setupDatabase } from '../../database';
 import { indexDocument } from '../../database/documents';
 
 jest.mock('../../services/EmbeddingService', () => ({
+    encodeImage: jest.fn(async () => new Float32Array(512)),
     encodeText: jest.fn(async () => null),
     warmUpText: jest.fn(async () => true),
     isTextModelReady: jest.fn(() => false),
@@ -26,12 +27,19 @@ describe('benchFlag', () => {
 });
 
 describe('parseCommand', () => {
-    test('reads the five commands', () => {
+    test('reads the six commands', () => {
         expect(parseCommand('{"cmd":"privacy"}')).toEqual({ cmd: 'privacy' });
         expect(parseCommand('{"cmd":"prune"}')).toEqual({ cmd: 'prune' });
         expect(parseCommand('{"cmd":"status"}')).toEqual({ cmd: 'status' });
         expect(parseCommand('{"cmd":"index"}')).toEqual({ cmd: 'index' });
         expect(parseCommand('{"cmd":"search","k":30,"queries":"q.jsonl"}')).toEqual({ cmd: 'search', k: 30, queries: 'q.jsonl' });
+        expect(parseCommand('{"cmd":"memory","photos":40,"voice":true}')).toEqual({ cmd: 'memory', photos: 40, voice: true });
+    });
+
+    test('caps and cleans what a memory check asks for', () => {
+        expect(parseCommand('{"cmd":"memory"}')).toEqual({ cmd: 'memory', photos: 60, voice: false });
+        expect(parseCommand('{"cmd":"memory","photos":9000,"voice":"yes"}')).toEqual({ cmd: 'memory', photos: 500, voice: false });
+        expect(parseCommand('{"cmd":"memory","photos":-3}')).toEqual({ cmd: 'memory', photos: 60, voice: false });
     });
 
     test('caps and cleans what a search asks for', () => {
@@ -130,6 +138,43 @@ describe('startBench', () => {
         expect(JSON.stringify(rows)).not.toContain('1240');
         expect(JSON.parse(files.get(`${BENCH_DIR}/run.json`)!)).toMatchObject({ where: 'device', lookAlikes: false, queries: 2 });
         expect(files.has(`${BENCH_DIR}/request.json`)).toBe(false);
+    });
+
+    test('a memory check goes through each phase, frees the models between them, and stores nothing', async () => {
+        useFiles();
+        const { NativeModules } = require('react-native');
+        const readText = jest.fn(async () => ({ results: [{ script: 'latin', text: 'Electricity bill' }] }));
+        const release = jest.fn(async () => true);
+        NativeModules.PhotoReader = { readText, release };
+        const releaseSTT = NativeModules.SherpaOnnxModule.releaseSTT as jest.Mock;
+        releaseSTT.mockClear();
+        try {
+            (CameraRoll.getPhotos as jest.Mock).mockResolvedValueOnce({
+                edges: [1, 2].map(i => ({ node: { image: { uri: `content://media/external/images/media/${i}` } } })),
+                page_info: { has_next_page: false },
+            });
+            const rowsBefore = getIndexedCount();
+            files.set(`${BENCH_DIR}/request.json`, '{"cmd":"memory","photos":2,"voice":true}');
+            const stop = startBench();
+            await runTicks(70); // five quiet phases of 20 s, at 2 s a tick
+            stop();
+
+            const done = JSON.parse(files.get(`${BENCH_DIR}/memory-done.json`) ?? '{}');
+            expect(done.photos).toBe(2);
+            expect(done.phases.map((p: { phase: string }) => p.phase)).toEqual(
+                ['rest', 'reader', 'reader-off', 'clip', 'clip-off', 'voice', 'voice-off'],
+            );
+            expect(done.phases.find((p: { phase: string }) => p.phase === 'reader').done).toBe(2);
+            expect(done.phases.find((p: { phase: string }) => p.phase === 'clip').done).toBe(2);
+            expect(JSON.parse(files.get(`${BENCH_DIR}/memory-phase.json`) ?? '{}').phase).toBe('done');
+            expect(readText).toHaveBeenCalledTimes(2);
+            expect(release).toHaveBeenCalled(); // the readers were freed before the image model ran
+            expect(releaseSTT).toHaveBeenCalledTimes(1);
+            expect(getIndexedCount()).toBe(rowsBefore);
+            expect(JSON.stringify(done)).not.toContain('Electricity');
+        } finally {
+            delete NativeModules.PhotoReader;
+        }
     });
 
     test('a bad request is reported, not run', async () => {

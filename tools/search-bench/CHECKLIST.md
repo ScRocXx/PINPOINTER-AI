@@ -58,6 +58,7 @@ for fails. Claude keeps them in `out/device/checklist-results.md`.
 | C1 | 10,000 photos index fully | bench `index` | `ready.photos` pending = 0; `vectors` ≈ photos with CLIP; time recorded | 🤖 |
 | C2 | Speed per photo | bench index log | Recorded (p50 / p95 ms per photo); no photo stuck over 30 s | 🤖 |
 | C3 | Memory while indexing | bench samples `dumpsys meminfo` every 30 s | Peak PSS recorded; under 350 MB on a 2–3 GB phone; no `lowmemorykiller` kill in logcat | 🤖 |
+| C3b | Memory per model | `bench.js memory --voice` | Each `-off` phase is well below the phase before it (the model left memory); the `clip` peak is not the `reader` peak plus CLIP; peak under 350 MB without voice | 🤖 |
 | C4 | Heat and battery | bench samples temperature and level | Recorded; under 42 °C | 🤖 |
 | C5 | Phone stays usable while indexing | scroll Photos, type in search during indexing | No visible stutter; indexing waits (InteractionGate) and resumes | 🤖 + 🖐 |
 | C6 | Resume after kill | force-stop at 40%, reopen | Continues from the saved cursor, doesn't restart | 🤖 |
@@ -221,7 +222,7 @@ Run `node device/bench.js search`. Report: `out/device/results.report.md`
 | # | Check | How | Pass when | Who |
 |---|---|---|---|---|
 | M1 | Kill during search | search, force-stop, reopen | Opens fine | 🤖 |
-| M2 | Low memory | `am send-trim-memory com.pinpointer.app RUNNING_CRITICAL`, run other heavy apps | No crash; CLIP / voice reload when needed | 🤖 |
+| M2 | Low memory | `am send-trim-memory com.pinpointer.app RUNNING_CRITICAL` (Android 13 and older; later versions: run other heavy apps until `dumpsys meminfo` shows low), during indexing | No crash; logcat shows `[ModelMemory] Memory is low`, indexing waits 30 s; CLIP / voice reload when needed | 🤖 |
 | M3 | Background then return | home button 30 min, come back | Same screen; access re-checked | 🤖 |
 | M4 | Permission revoked while running | `pm revoke` photos | Clear note; no crash; prune doesn't wipe the index | 🤖 |
 | M5 | Monkey test | `monkey -p com.pinpointer.app --throttle 200 5000` | No crash / ANR | 🤖 |
