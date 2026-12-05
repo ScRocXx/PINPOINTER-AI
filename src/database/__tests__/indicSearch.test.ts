@@ -138,7 +138,7 @@ describe('migration 2 (existing installs)', () => {
     connection.setupDatabase();
 
     expect(mockDb().documents.find(d => d.filePath === '/old-slip.jpg')?.content).toBe('Aadhaar ****-****-1085');
-    expect(connection.getSchemaVersion()).toBe(6);
+    expect(connection.getSchemaVersion()).toBe(connection.SCHEMA_VERSION);
   });
 
   test('vault listing shows content without the tail', () => {
