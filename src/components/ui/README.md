@@ -47,7 +47,7 @@ Cyan (`Colors.found`) marks matches, marigold (`Colors.important`) marks
 | Part | Use it for |
 | --- | --- |
 | `AppText` | All text. `variant`: display, title, heading, body, bodyStrong, button, label, labelStrong, small, numeral. `color`: a `Colors` name or a raw colour. |
-| `Icon` | 40 stroke icons (`IconName`), 24dp grid. Silent unless given `accessibilityLabel`. `filled` for star/play/stop. |
+| `Icon` | 43 stroke icons (`IconName`), 24dp grid. Silent unless given `accessibilityLabel`. `filled` for star/play/stop. |
 | `PressableScale` | The base of every tappable thing: shrinks to 0.97 and springs back. |
 | `Button` | Text buttons. `variant`: primary (one per screen), secondary, ghost, danger, beam (finding only). `size`: regular 56dp / compact 48dp. `icon`, `iconAfter`, `loading`, `block`. |
 | `IconButton` | Round icon buttons, label required. `variant`: plain, tonal, onNight (viewer), beam (mic), primary. `selected` for toggles. |

@@ -44,7 +44,8 @@ jest.mock('../../utils/MissingFiles', () => ({
 }));
 
 jest.mock('../../utils/DocumentClassifier', () => ({
-  classifyDocument: jest.fn(() => ({ emoji: '📄', category: 'OTHER', confidence: 1 })),
+  ...jest.requireActual('../../utils/DocumentClassifier'),
+  classifyDocument: jest.fn(() => ({ emoji: '📄', category: 'GENERAL_DOCUMENT', group: 'other', label: 'Document', confidence: 1 })),
 }));
 
 // What the indexing queue is doing (its own tests cover the counting); here

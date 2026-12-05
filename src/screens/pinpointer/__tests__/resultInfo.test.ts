@@ -25,10 +25,14 @@ describe('paperKind', () => {
     expect(paperKind('SALARY_SLIP').tint).toBe('bank');
     expect(paperKind('MEDICAL_REPORT').icon).toBe('medicine');
     expect(paperKind('TAX_RETURN').label).toBe('papers.kind.tax');
+    expect(paperKind('INSURANCE')).toEqual({ icon: 'umbrella', tint: 'insurance', label: 'papers.kind.insurance' });
+    expect(paperKind('TICKET')).toEqual({ icon: 'ticket', tint: 'ticket', label: 'papers.kind.ticket' });
+    expect(paperKind('MARKSHEET')).toEqual({ icon: 'book', tint: 'study', label: 'papers.kind.study' });
   });
 
   it('looks the same as the Papers tab for every kind', () => {
-    for (const category of ['PAN_CARD', 'INVOICE', 'BANK_STATEMENT', 'MEDICAL_REPORT', 'TAX_RETURN'] as const) {
+    const kinds = ['PAN_CARD', 'INVOICE', 'BANK_STATEMENT', 'MEDICAL_REPORT', 'INSURANCE', 'TAX_RETURN', 'TICKET', 'ADMIT_CARD'] as const;
+    for (const category of kinds) {
       const look = PAPER_GROUP_LOOK[groupOfCategory(category)];
       expect(paperKind(category)).toEqual({ icon: look.icon, tint: look.tint, label: look.kind });
     }
