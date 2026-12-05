@@ -43,7 +43,7 @@ import { DocumentVaultScreen } from '../../../src/screens/DocumentVaultScreen';
 import { PdfFoldersScreen } from '../../../src/screens/PdfFoldersScreen';
 import { SmartClipboardScreen } from '../../../src/screens/SmartClipboardScreen';
 import { setPreviewRouteParams } from './shims/Navigation';
-import { fakePhoto } from './shims/sample';
+import { SAMPLE_DOC_PHOTOS, SAMPLE_READINGS, fakePhoto } from './shims/sample';
 import type { DocumentRecord } from '../../../src/database/types';
 import { ResultItem } from '../../../src/screens/pinpointer/ResultItem';
 import { RecentSearches } from '../../../src/screens/pinpointer/RecentSearches';
@@ -593,14 +593,33 @@ const homeRunning = () => (
     />
   </WithTabs>
 );
-const VIEWER_ITEMS = [
-  { uri: fakePhoto(0), takenAt: Date.now() - 26 * 3600 * 1000, text: 'Government of India\nAadhaar\nName: Sunita Devi\nXXXX XXXX 4821\nDOB: 12/03/1961' },
-  { uri: fakePhoto(1), takenAt: Date.now() - 50 * 3600 * 1000, text: '' },
+const HOUR = 3600 * 1000;
+/** Search results as the viewer gets them: each photo with its stored (masked) words. */
+const VIEWER_RESULTS = [
+  { uri: SAMPLE_DOC_PHOTOS.idCard, takenAt: Date.now() - 26 * HOUR, text: SAMPLE_READINGS.idCard },
+  { uri: SAMPLE_DOC_PHOTOS.bill, takenAt: Date.now() - 3 * HOUR, text: SAMPLE_READINGS.bill },
+  { uri: SAMPLE_DOC_PHOTOS.ticket, takenAt: Date.now() - 50 * HOUR, text: SAMPLE_READINGS.ticket },
 ];
-const viewer = () => <PhotoViewer items={VIEWER_ITEMS} index={0} onClose={nothing} onReadText={nothing} highlightTerms={['Aadhaar']} />;
-const viewerNoText = () => <PhotoViewer items={VIEWER_ITEMS} index={1} onClose={nothing} onReadText={nothing} />;
+const viewerAt = (index: number, query: string, terms: string[]) => () => (
+  <PhotoViewer items={VIEWER_RESULTS} index={index} onClose={nothing} onReadText={nothing} query={query} highlightTerms={terms} />
+);
+const viewer = viewerAt(0, 'pan card', ['Permanent Account Number', 'Card']);
+const viewerHi = viewerAt(0, 'पैन कार्ड', ['Permanent Account Number', 'Card']);
+const viewerBill = viewerAt(1, 'bijli bill', ['Electricity Bill', 'बिजली बिल']);
+const viewerTicket = viewerAt(2, 'train ticket', ['Reservation', 'RAJDHANI']);
+/** Opened from Photos: an ordinary photo, no search, no words. */
+const viewerNoText = () => (
+  <PhotoViewer items={[{ uri: SAMPLE_DOC_PHOTOS.hills, takenAt: Date.now() - 50 * HOUR, text: '' }]} index={0} onClose={nothing} onReadText={nothing} />
+);
 
-export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render: () => React.ReactElement }> = {
+/** Something shots.mjs does to a story before its screenshot: press a button, tap or double-tap a point. */
+export interface StoryAct {
+  click?: string;
+  tap?: [number, number];
+  doubleTap?: [number, number];
+}
+
+export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render: () => React.ReactElement; act?: StoryAct }> = {
   kit: { title: 'UI kit (English)', lang: 'en', render: () => <WithTabs active="home"><Kit /></WithTabs> },
   'kit-hi': { title: 'UI kit (Hindi)', lang: 'hi', render: () => <WithTabs active="home"><Kit /></WithTabs> },
   settings: { title: 'Settings', lang: 'en', render: settings },
@@ -624,9 +643,15 @@ export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render:
   home: { title: 'Home', lang: 'en', render: home },
   'home-hi': { title: 'Home (Hindi)', lang: 'hi', render: home },
   'home-running': { title: 'Home: getting photos ready', lang: 'en', render: homeRunning },
-  viewer: { title: 'Photo viewer', lang: 'en', render: viewer },
-  'viewer-hi': { title: 'Photo viewer (Hindi)', lang: 'hi', render: viewer },
-  'viewer-no-text': { title: 'Photo viewer: no words', lang: 'en', render: viewerNoText },
+  viewer: { title: 'Photo viewer: a PAN card found by search', lang: 'en', render: viewer },
+  'viewer-hi': { title: 'Photo viewer (Hindi)', lang: 'hi', render: viewerHi },
+  'viewer-bill': { title: 'Photo viewer: a bill', lang: 'en', render: viewerBill },
+  'viewer-ticket': { title: 'Photo viewer: a train ticket', lang: 'en', render: viewerTicket },
+  'viewer-text': { title: 'Photo viewer: all the text, swiped up', lang: 'en', render: viewer, act: { click: 'All text' } },
+  'viewer-text-hi': { title: 'Photo viewer: all the text (Hindi)', lang: 'hi', render: viewerHi, act: { click: 'पूरा लिखा' } },
+  'viewer-photo': { title: 'Photo viewer: tapped, the photo alone', lang: 'en', render: viewer, act: { tap: [195, 330] } },
+  'viewer-zoomed': { title: 'Photo viewer: double-tapped, zoomed in', lang: 'en', render: viewer, act: { doubleTap: [150, 380] } },
+  'viewer-no-text': { title: 'Photo viewer: a photo without words', lang: 'en', render: viewerNoText },
   gallery: { title: 'Photos', lang: 'en', render: () => <WithTabs active="photos"><GalleryScreen /></WithTabs> },
   'gallery-hi': { title: 'Photos (Hindi)', lang: 'hi', render: () => <WithTabs active="photos"><GalleryScreen /></WithTabs> },
   papers: { title: 'Papers', lang: 'en', render: () => <WithTabs active="papers"><DocumentVaultScreen /></WithTabs> },

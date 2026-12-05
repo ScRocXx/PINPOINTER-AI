@@ -25,10 +25,22 @@ const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 const errors = [];
 page.on('pageerror', e => errors.push(e.message));
+// The browser's keyboard focus ring isn't part of the app: phones don't draw one for a finger
+// (a pop-up's focus trap would otherwise ring its first button).
+const NO_FOCUS_RING = ':focus-visible { outline: none !important; }';
 for (const id of ids) {
   await page.goto(`${base}#${id}`);
   await page.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+  await page.addStyleTag({ content: NO_FOCUS_RING });
   await page.waitForTimeout(900);
+  // Some stories are a moment after a press, a tap or a double tap (`act` in stories.tsx).
+  const act = await page.evaluate(() => window.__act ?? null);
+  if (act) {
+    if (act.click) await page.getByRole('button', { name: act.click, exact: true }).first().click();
+    if (act.tap) await page.mouse.click(act.tap[0], act.tap[1]);
+    if (act.doubleTap) await page.mouse.dblclick(act.doubleTap[0], act.doubleTap[1]);
+    await page.waitForTimeout(1200);
+  }
   const file = path.join(outDir, `${id}.png`);
   await page.screenshot({ path: file, fullPage: false });
   // Also the full scroll height of the first scroll view, for long pages.
@@ -36,10 +48,11 @@ for (const id of ids) {
     const el = [...document.querySelectorAll('div')].find(d => getComputedStyle(d).overflowY === 'auto' || getComputedStyle(d).overflowY === 'scroll');
     return el ? el.scrollHeight : 0;
   });
-  if (full > 844) {
+  if (full > 844 && !act) {
     const tall = await browser.newPage({ viewport: { width: 390, height: Math.min(full + 120, 6000) }, deviceScaleFactor: 1 });
     await tall.goto(`${base}#${id}`);
     await tall.waitForFunction(() => window.__ready === true, null, { timeout: 30000 });
+    await tall.addStyleTag({ content: NO_FOCUS_RING });
     await tall.waitForTimeout(900);
     await tall.screenshot({ path: path.join(outDir, `${id}-full.png`) });
     await tall.close();
