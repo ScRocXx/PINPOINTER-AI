@@ -2,8 +2,8 @@ import { DocumentRecord } from '../../database';
 import { StringKey } from '../../i18n';
 import { IconName } from '../../components/ui';
 import { TintName } from '../../theme';
-import { DocumentCategory, classifyDocument } from '../../utils/DocumentClassifier';
-import { PAPER_GROUP_LOOK, groupOfCategory } from '../../utils/PaperGroups';
+import type { DocumentCategory } from '../../utils/DocumentClassifier';
+import { PAPER_GROUP_LOOK, classifyPaper, groupOfCategory } from '../../utils/PaperGroups';
 import { maskSensitiveData } from '../../utils/DataMasking';
 import { matchTermsIn, snippetFrom } from '../../utils/MatchTerms';
 import { answerFacts, type AnswerFacts } from '../../utils/AnswerCards';
@@ -70,6 +70,6 @@ export const describeResult = (item: DocumentRecord, query: string): ResultInfo 
   const title = (item.title ?? '').trim() || maskSensitiveData(fileNameOf(item.filePath));
   const terms = matchTermsIn(`${title} ${content}`, query);
   const snippet = snippetFrom(content, terms);
-  const kind = paperKind(classifyDocument(content, item.filePath.split('/').pop() || '').category);
+  const kind = paperKind(classifyPaper(item).category);
   return { isPhoto, title, snippet, terms, wordsMatch: terms.length > 0, isLabels: false, kind, facts: answerFacts(content) };
 };

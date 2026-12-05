@@ -1,36 +1,25 @@
 /**
- * PaperGroups: the six kinds of papers the Papers tab shows, built on the
- * classifier's 20 categories. People look for "my ID", "a bill", "the bank
- * paper", not for "Driving License" vs "Voter ID", so the tiles stay few.
+ * PaperGroups: the nine kinds of papers the Papers tab shows, built on the
+ * classifier's kinds. People look for "my ID", "a bill", "the train ticket",
+ * not for "Driving License" vs "Voter ID", so the tiles stay few.
  */
 import type { DocumentRecord } from '../database';
 import type { StringKey } from '../i18n';
 import type { IconName } from '../components/ui/iconPaths';
 import { Tints, TintName } from '../theme';
-import { classifyDocument, type DocumentCategory } from './DocumentClassifier';
+import {
+  classifyDocument,
+  groupOfCategory,
+  storedPaperWords,
+  type ClassificationResult,
+  type PaperGroup,
+} from './DocumentClassifier';
 
-export type PaperGroup = 'id' | 'bills' | 'bank' | 'medical' | 'tax' | 'other';
+export type { PaperGroup };
+export { groupOfCategory };
 
-/** Tile order on the Papers tab. */
-export const PAPER_GROUPS: ReadonlyArray<PaperGroup> = ['id', 'bills', 'bank', 'medical', 'tax', 'other'];
-
-const GROUP_OF: Partial<Record<DocumentCategory, PaperGroup>> = {
-  AADHAAR_CARD: 'id',
-  PAN_CARD: 'id',
-  VOTER_ID: 'id',
-  DRIVING_LICENSE: 'id',
-  PASSPORT: 'id',
-  INVOICE: 'bills',
-  RECEIPT: 'bills',
-  ELECTRICITY_BILL: 'bills',
-  PHONE_BILL: 'bills',
-  BANK_STATEMENT: 'bank',
-  SALARY_SLIP: 'bank',
-  MEDICAL_REPORT: 'medical',
-  TAX_RETURN: 'tax',
-};
-
-export const groupOfCategory = (category: DocumentCategory): PaperGroup => GROUP_OF[category] ?? 'other';
+/** Tile order on the Papers tab (three rows of three). */
+export const PAPER_GROUPS: ReadonlyArray<PaperGroup> = ['id', 'bills', 'bank', 'medical', 'insurance', 'tax', 'tickets', 'study', 'other'];
 
 export interface PaperGroupLook {
   /** Tile name ("ID cards"). */
@@ -46,7 +35,10 @@ export const PAPER_GROUP_LOOK: Record<PaperGroup, PaperGroupLook> = {
   bills: { label: 'papers.cat.bills', kind: 'papers.kind.bill', icon: 'bill', tint: 'bill' },
   bank: { label: 'papers.cat.bank', kind: 'papers.kind.bank', icon: 'bank', tint: 'bank' },
   medical: { label: 'papers.cat.medical', kind: 'papers.kind.medical', icon: 'medicine', tint: 'medicine' },
+  insurance: { label: 'papers.cat.insurance', kind: 'papers.kind.insurance', icon: 'umbrella', tint: 'insurance' },
   tax: { label: 'papers.cat.tax', kind: 'papers.kind.tax', icon: 'papers', tint: 'other' },
+  tickets: { label: 'papers.cat.tickets', kind: 'papers.kind.ticket', icon: 'ticket', tint: 'ticket' },
+  study: { label: 'papers.cat.study', kind: 'papers.kind.study', icon: 'book', tint: 'study' },
   other: { label: 'papers.cat.other', kind: 'papers.kind.other', icon: 'folder', tint: 'other' },
 };
 
@@ -62,6 +54,30 @@ export const fileNameOf = (filePath: string): string => {
   }
 };
 
+/** Sorted papers, by path: the Papers tab sorts every PDF on each visit. */
+const sorted = new Map<string, { content: string; title: string; result: ClassificationResult }>();
+const MAX_REMEMBERED = 5000;
+
+/**
+ * What kind of paper a stored PDF is: its words (without the title, old label
+ * and file name the pipeline put in front of them) and its path. Remembered
+ * until the row's words or title change.
+ */
+export const classifyPaper = (doc: DocumentRecord): ClassificationResult => {
+  const content = doc.content ?? '';
+  const title = doc.title ?? '';
+  const hit = sorted.get(doc.filePath);
+  if (hit && hit.content === content && hit.title === title) {
+    return hit.result;
+  }
+  const result = classifyDocument(storedPaperWords(content, title, fileNameOf(doc.filePath)), doc.filePath);
+  if (sorted.size >= MAX_REMEMBERED) {
+    sorted.clear();
+  }
+  sorted.set(doc.filePath, { content, title, result });
+  return result;
+};
+
 /** A paper with its group, as the Papers tab lists it. */
 export interface Paper {
   doc: DocumentRecord;
@@ -72,15 +88,14 @@ export interface Paper {
 
 /** Names a paper and puts it in a group. Titles were masked at index time. */
 export const toPaper = (doc: DocumentRecord): Paper => {
-  const fileName = fileNameOf(doc.filePath);
-  const group = groupOfCategory(classifyDocument(doc.content || '', fileName).category);
-  const title = doc.title?.trim() || fileName.replace(/\.pdf$/i, '').trim();
+  const group = groupOfCategory(classifyPaper(doc).category);
+  const title = doc.title?.trim() || fileNameOf(doc.filePath).replace(/\.pdf$/i, '').trim();
   return { doc, group, title };
 };
 
 /** How many papers are in each group. */
 export const countByGroup = (papers: ReadonlyArray<Paper>): Record<PaperGroup, number> => {
-  const counts: Record<PaperGroup, number> = { id: 0, bills: 0, bank: 0, medical: 0, tax: 0, other: 0 };
+  const counts = Object.fromEntries(PAPER_GROUPS.map(g => [g, 0])) as Record<PaperGroup, number>;
   for (const p of papers) {
     counts[p.group] += 1;
   }

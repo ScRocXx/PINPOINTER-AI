@@ -95,7 +95,7 @@ describe('SmartClipboardScreen', () => {
     expect(camera).toHaveBeenCalledWith(expect.objectContaining({ mediaType: 'photo', saveToPhotos: false }));
     expect(analyze).toHaveBeenCalledWith(PHOTO);
     expect(screen.getByRole('header', { name: t('scan.textFound') })).toBeTruthy();
-    expect(screen.getByTestId('scan-text').props.value).toBe(BILL);
+    expect(screen.getByTestId('scan-text').props.defaultValue).toBe(BILL);
     expect(screen.getByText(t('scan.words', { n: 5 }))).toBeTruthy();
     expect(screen.getByTestId('scan-photo-image').props.source).toEqual({ uri: PHOTO });
     expect(vibrate).toHaveBeenCalledWith(30);
@@ -109,7 +109,7 @@ describe('SmartClipboardScreen', () => {
     analyze.mockResolvedValueOnce(vision({ raw_text: 'Hello' }));
     await render(<SmartClipboardScreen />);
     await fireEvent.press(screen.getByTestId('scan-gallery'));
-    await waitFor(() => expect(screen.getByTestId('scan-text').props.value).toBe('Hello'));
+    await waitFor(() => expect(screen.getByTestId('scan-text').props.defaultValue).toBe('Hello'));
     expect(screen.getByText(t('scan.oneWord'))).toBeTruthy();
   });
 
@@ -222,7 +222,7 @@ describe('SmartClipboardScreen', () => {
     expect(nav.setParams).toHaveBeenCalledWith({ scanUri: undefined });
     // Reading waits for the screen to slide in.
     expect(analyze).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.getByTestId('scan-text').props.value).toBe('Ticket'), {
+    await waitFor(() => expect(screen.getByTestId('scan-text').props.defaultValue).toBe('Ticket'), {
       timeout: AUTO_SCAN_DELAY_MS + 1500,
     });
     expect(analyze).toHaveBeenCalledWith('content://media/42');
