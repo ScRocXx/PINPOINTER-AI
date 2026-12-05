@@ -85,7 +85,7 @@ export const KIND_LOOK: Record<Exclude<PaperKind, 'other'>, KindLook> = {
   pan: { label: 'viewer.kind.pan', tone: 'id', icon: 'idCard' },
   aadhaar: { label: 'viewer.kind.aadhaar', tone: 'id', icon: 'idCard' },
   bill: { label: 'viewer.kind.bill', tone: 'bill', icon: 'bill' },
-  ticket: { label: 'viewer.kind.ticket', tone: 'bank', icon: 'ticket' },
+  ticket: { label: 'viewer.kind.ticket', tone: 'ticket', icon: 'ticket' },
 };
 
 export interface SummaryInput {

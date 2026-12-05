@@ -66,7 +66,8 @@ describe('KIND_LOOK', () => {
     expect(KIND_LOOK.pan).toEqual({ label: 'viewer.kind.pan', tone: 'id', icon: 'idCard' });
     expect(en(KIND_LOOK.aadhaar.label)).toBe('Aadhaar card');
     expect(en(KIND_LOOK.bill.label)).toBe('Bill');
-    expect(KIND_LOOK.ticket.icon).toBe('ticket');
+    // The same tint and icon as the Tickets tile on Papers.
+    expect(KIND_LOOK.ticket).toEqual({ label: 'viewer.kind.ticket', tone: 'ticket', icon: 'ticket' });
   });
 });
 
