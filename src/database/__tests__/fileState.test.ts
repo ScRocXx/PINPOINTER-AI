@@ -17,6 +17,7 @@ import {
   pendingWork,
   setFingerprint,
   findTwin,
+  findTwinWithVector,
   fingerprintsFor,
   type FileState,
 } from '../fileState';
@@ -283,6 +284,20 @@ describe('fingerprints (byte-identical copies)', () => {
     expect(findTwin('bb:10', 'file:///b.jpg')).toBeNull();
   });
 
+  test('findTwinWithVector finds a copy only once it has a vector from the current model', () => {
+    noteFileSeen('file:///a.jpg', 'IMAGE');
+    setFingerprint('file:///a.jpg', 'aa:10');
+    markOcrDone('file:///a.jpg');
+
+    expect(findTwinWithVector('aa:10', 'file:///b.jpg')).toBeNull(); // words read, no vector yet
+    markEmbedDone('file:///a.jpg', 'old-model');
+    expect(findTwinWithVector('aa:10', 'file:///b.jpg')).toBeNull(); // a vector, but from an older model
+    markEmbedDone('file:///a.jpg');
+    expect(findTwinWithVector('aa:10', 'file:///b.jpg')).toBe('file:///a.jpg');
+    expect(findTwinWithVector('aa:10', 'file:///a.jpg')).toBeNull(); // never itself
+    expect(findTwinWithVector('bb:10', 'file:///b.jpg')).toBeNull();
+  });
+
   test('fingerprintsFor returns only the files that have one', () => {
     setFingerprint('file:///a.jpg', 'aa:10');
     setFingerprint('file:///b.jpg', 'bb:10');
@@ -297,6 +312,7 @@ describe('fingerprints (byte-identical copies)', () => {
       throw new Error('db locked');
     });
     expect(findTwin('aa:10', URI)).toBeNull();
+    expect(findTwinWithVector('aa:10', URI)).toBeNull();
     expect(fingerprintsFor([URI]).size).toBe(0);
   });
 });

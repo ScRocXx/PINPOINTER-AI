@@ -59,8 +59,9 @@ const selectPapersSync = (s: PinpointerState) => ({
 });
 
 /**
- * Papers: every PDF Pinpointer has read, newest first. Six big tiles (ID
- * cards, Bills, Bank, Medical, Tax, Other) narrow the list; the search
+ * Papers: every PDF Pinpointer has read, newest first. Nine big tiles (ID
+ * cards, Bills, Bank, Medical, Insurance, Tax, Tickets, Study, Other; three
+ * rows of three) narrow the list; the search
  * button finds a paper by any word in it, Hindi too. "Where Pinpointer
  * looks" opens the folders screen, and "Add a folder or PDF" adds more.
  */

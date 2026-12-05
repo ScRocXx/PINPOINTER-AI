@@ -433,7 +433,7 @@ const ViewerBody: React.FC<ViewerBodyProps> = ({
       toast.show(t('viewer.readingNumber'), { icon: 'readText', duration: 8000 });
       let real: string | null = null;
       try {
-        const fresh = await analyzeImage(uri, { embed: false });
+        const fresh = await analyzeImage(uri); // words only, never a vector
         real = fresh.detection_type === 'TEXT' ? revealNumber(line.masked, fresh.raw_text) : null;
       } catch (e) {
         AppLogger.warn('PhotoViewer', 'Could not read the photo again', e instanceof Error ? e.message : String(e));

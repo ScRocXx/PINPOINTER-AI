@@ -1,10 +1,11 @@
-import React, { forwardRef, useState } from 'react';
+import React, { forwardRef, useCallback, useState } from 'react';
 import { StyleProp, StyleSheet, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
 
 type FocusHandler = NonNullable<TextInputProps['onFocus']>;
 type BlurHandler = NonNullable<TextInputProps['onBlur']>;
 import { Colors, Elevation, Layout, MAX_FONT_SCALE, Radius, Space, Type } from '../../theme';
 import { useStrings } from '../../i18n';
+import { useSteadyText } from '../../hooks/useSteadyText';
 import { AppText } from './AppText';
 import { BeamRing } from './Beam';
 import { Icon } from './Icon';
@@ -69,6 +70,17 @@ export const SearchField = forwardRef<TextInput, SearchFieldProps>(
   ) => {
     const { t } = useStrings();
     const [focused, setFocused] = useState(false);
+    // Uncontrolled field: fast typing can't lose letters (see useSteadyText).
+    const steady = useSteadyText(value, onChangeText);
+    const steadyRef = steady.inputRef;
+    const setInputRef = useCallback(
+      (node: TextInput | null) => {
+        steadyRef.current = node;
+        if (typeof ref === 'function') ref(node);
+        else if (ref) ref.current = node;
+      },
+      [ref, steadyRef],
+    );
     const ringOn = active ?? (focused || listening);
 
     const mic = onVoicePress ? (
@@ -132,9 +144,10 @@ export const SearchField = forwardRef<TextInput, SearchFieldProps>(
         <View style={styles.field}>
           <Icon name="search" size={24} color={ringOn ? Colors.primary : Colors.textSecondary} strokeWidth={2} />
           <TextInput
-            ref={ref}
-            value={value}
-            onChangeText={onChangeText}
+            ref={setInputRef}
+            key={steady.inputKey}
+            defaultValue={steady.defaultValue}
+            onChangeText={steady.handleChangeText}
             placeholder={placeholder}
             placeholderTextColor={Colors.textMuted}
             selectionColor={Colors.primary}
@@ -148,14 +161,14 @@ export const SearchField = forwardRef<TextInput, SearchFieldProps>(
             testID={`${testID}-input`}
             {...inputProps}
           />
-          {value.length > 0 ? (
+          {steady.text.length > 0 ? (
             <IconButton
               icon="close"
               label={clearLabel ?? t('search.clear')}
               size={36}
               iconSize={20}
               variant="tonal"
-              onPress={onClear ?? (() => onChangeText?.(''))}
+              onPress={onClear ?? steady.clear}
               testID={`${testID}-clear`}
             />
           ) : null}

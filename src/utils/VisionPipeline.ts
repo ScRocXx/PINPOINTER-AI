@@ -4,7 +4,7 @@ import ImageLabeling from '@react-native-ml-kit/image-labeling';
 import ImageResizer from 'react-native-image-resizer';
 import RNFS from 'react-native-fs';
 import { AppLogger } from './AppLogger';
-import { encodeImage } from '../services/EmbeddingService';
+import { claimModels } from '../services/ModelMemory';
 import { nextPlan, recordResult, type OcrScript } from './ScriptPlanner';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -23,17 +23,6 @@ export interface VisionResult {
     search_index: string[];
     /** Audit field — tells whether object detection ran or was bypassed */
     optimized_status: string;
-    /** 512-dim MobileCLIP embedding vector (null if encoding failed, or not asked for) */
-    embedding: Float32Array | null;
-}
-
-export interface AnalyzeOptions {
-    /**
-     * Also make the CLIP vector (default). Only gallery sync stores one: PDF
-     * pages and Scan pass false, so they don't load and run the image encoder
-     * for a vector nobody keeps.
-     */
-    embed?: boolean;
 }
 
 const MIN_TEXT_LENGTH = 3;
@@ -100,6 +89,8 @@ export const readWithPhotoReader = async (
         | undefined;
     if (!reader?.readText) return null;
     try {
+        // The readers and CLIP's image model take turns (ModelMemory).
+        await claimModels('reader');
         const plan = await nextPlan();
         const read = await reader.readText(uri, { ...plan, labelBelowChars: LABEL_BELOW_CHARS });
         const labels = (read.labels ?? []).map(l => l.text).filter(Boolean);
@@ -133,28 +124,17 @@ const runLabeling = async (uri: string): Promise<string[]> => {
 
 
 /**
- * Everything after the words are read: the CLIP vector (when asked for), then
- * text or, for a photo without clean text, labels. `uri` is the image both
- * read from.
+ * Everything after the words are read: the text or, for a photo without
+ * clean text, labels. The photo's CLIP vector is not made here: gallery sync
+ * makes vectors in rounds (GallerySync), so the readers and the image model
+ * are never in memory together.
  */
 const finishAnalysis = async (
-    uri: string,
     latin: string,
     hindi: string,
     readLabels: () => Promise<string[]>,
-    embed: boolean,
 ): Promise<VisionResult> => {
     const combinedText = [latin, hindi].filter(Boolean).join(' ').trim();
-
-    // ── Step 4: Generate semantic embedding ────────────────────────────
-    let embedding: Float32Array | null = null;
-    if (embed) {
-        try {
-            embedding = await encodeImage(uri);
-        } catch {
-            // Non-fatal — image still searchable via text/labels
-        }
-    }
 
     // ── Step 2: Early exit if CLEAN text found ──────────────────────────────
     if (combinedText.length >= MIN_TEXT_LENGTH && !isGarbageText(combinedText)) {
@@ -165,7 +145,6 @@ const finishAnalysis = async (
             search_index: words,
             content: words.join(' '),
             optimized_status: 'Object_Detection_Bypassed: True',
-            embedding,
         };
     }
 
@@ -179,7 +158,6 @@ const finishAnalysis = async (
             search_index: labels,
             content: labels.join(' '),
             optimized_status: 'Object_Detection_Bypassed: False',
-            embedding,
         };
     }
 
@@ -189,7 +167,6 @@ const finishAnalysis = async (
         search_index: [],
         content: '',
         optimized_status: 'Object_Detection_Bypassed: False',
-        embedding,
     };
 };
 
@@ -207,14 +184,16 @@ const finishAnalysis = async (
  *  - search_index:   the words (or labels)
  *  - content:        the same, space-joined, as stored and shown
  *  - optimized_status: audit string
- *  - embedding:      the CLIP vector, unless `embed: false`
+ *
+ * Words only: a photo's CLIP vector is made separately (GallerySync's vector
+ * rounds, EmbeddingService.encodeImage).
  */
-export const analyzeImage = async (originalUri: string, { embed = true }: AnalyzeOptions = {}): Promise<VisionResult> => {
+export const analyzeImage = async (originalUri: string): Promise<VisionResult> => {
     // One decode, readable screenshots, background threads (native).
     const native = await readWithPhotoReader(originalUri);
     // Its labels came from the same bitmap; asking ML Kit's file loader for
     // them would decode the full original.
-    if (native) return finishAnalysis(originalUri, native.latin, native.hindi, async () => native.labels, embed);
+    if (native) return finishAnalysis(native.latin, native.hindi, async () => native.labels);
 
     let processUri = originalUri;
 
@@ -241,7 +220,7 @@ export const analyzeImage = async (originalUri: string, { embed = true }: Analyz
     try {
         // ── Step 1: OCR ────────────────────────────────────────────────────────────
         const { latin, hindi } = await runOCR(processUri);
-        return await finishAnalysis(processUri, latin, hindi, () => runLabeling(processUri), embed);
+        return await finishAnalysis(latin, hindi, () => runLabeling(processUri));
     } finally {
         // H5 fix: delete ImageResizer temp file to prevent unbounded cache growth
         if (processUri !== originalUri) {

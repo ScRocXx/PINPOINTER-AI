@@ -166,6 +166,9 @@ export const SAMPLE_PAPERS = [
   paper(6, 'Mobile bill, February', 'mobile bill postpaid airtel amount due bill period', 'airtel-feb.pdf', 34),
   paper(7, 'PAN card', 'income tax department permanent account number card XXXXX1234X', 'pan.pdf', 60),
   paper(8, 'Rent agreement', 'rent agreement between landlord and tenant', 'rent-agreement.pdf', 120),
+  paper(9, 'Health insurance policy', 'health insurance policy schedule policy number sum insured premium nominee cashless', 'health-policy.pdf', 45),
+  paper(10, 'Train ticket, Delhi to Lucknow', 'electronic reservation slip PNR train no boarding station coach berth passenger', 'train-ticket.pdf', 5),
+  paper(11, 'Class 12 marksheet', 'statement of marks roll no subject marks obtained board of secondary education', 'marksheet-12.pdf', 200),
 ];
 
 export const SAMPLE_SCAN_TEXT = 'बिजली बिल · Electricity bill\nAccount no. XXXX 2291\nAmount due ₹1,240\nPay by 18 Nov 2026';

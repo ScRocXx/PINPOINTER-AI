@@ -183,8 +183,8 @@ const rasterizeAndOCR = async (
         for (let i = 0; i < imagePaths.length; i++) {
             try {
                 const imageUri = `file://${imagePaths[i]}`;
-                // Words only: PDFs have no vector, so don't run CLIP on the page.
-                const result = await analyzeImage(imageUri, { embed: false });
+                // Words only (analyzeImage never runs CLIP): PDFs have no vector.
+                const result = await analyzeImage(imageUri);
 
                 if (result.content) {
                     // Truncate per-page content to prevent DB bloat
@@ -228,8 +228,8 @@ const enrichAndIndex = (
     status: PdfProcessingStatus,
 ): { classification: ClassificationResult; smartTitle: string } => {
     try {
-        // Classify document type (zero-cost keyword matching)
-        const classification = classifyDocument(rawContent, metadata.fileName);
+        // Classify document type (keyword rules; the path's folders count too)
+        const classification = classifyDocument(rawContent, filePath);
 
         // Generate smart title from content + classification
         const smartTitle = extractSmartTitle(rawContent, metadata.fileName, classification);
@@ -262,7 +262,7 @@ const enrichAndIndex = (
     } catch (error) {
         AppLogger.error('DocumentPipeline', 'Indexing failed', error);
         return {
-            classification: { category: 'GENERAL_DOCUMENT', emoji: '📄', label: 'Document', confidence: 0 },
+            classification: { category: 'GENERAL_DOCUMENT', group: 'other', emoji: '📄', label: 'Document', confidence: 0 },
             smartTitle: metadata.fileName.replace(/\.pdf$/i, ''),
         };
     }

@@ -10,6 +10,7 @@
  *   node device/bench.js push              copy the test photos and PDFs to the phone
  *   node device/bench.js grant             photo access + All files access, without taps
  *   node device/bench.js index             open the app, index everything, watch memory and heat
+ *   node device/bench.js memory            what each big model costs in memory, and that they take turns (--photos 60, --voice)
  *   node device/bench.js search            run every search on the phone, pull and score the results
  *   node device/bench.js all               check → push → grant → index → search
  *   node device/bench.js clean             take the test files off the phone (--reset-app also clears the app)
@@ -199,6 +200,22 @@ const launch = async () => {
   throw new Error('The app did not answer. Is this a bench build (node device/bench.js build)? Is the app open on the phone?');
 };
 
+/** The App Summary rows of `dumpsys meminfo` that the memory check records, in MB. */
+const MEM_ROWS = ['Java Heap', 'Native Heap', 'Code', 'Stack', 'Graphics', 'Private Other', 'System'];
+
+/** The app's memory now, by part (PSS, MB), or null when it isn't running. Pure: takes dumpsys's text. */
+const parseMeminfo = text => {
+  const total = text.match(/TOTAL(?: PSS)?:?\s+(\d+)/);
+  if (!total) return null;
+  const mb = kb => Math.round(Number(kb) / 1024);
+  const parts = {};
+  for (const row of MEM_ROWS) {
+    const m = text.match(new RegExp(`^\\s*${row}:\\s+(\\d+)`, 'm'));
+    if (m) parts[row] = mb(m[1]);
+  }
+  return { totalMb: mb(total[1]), parts };
+};
+
 /** Memory and temperature now (for low-end phones these matter as much as accuracy). */
 const sample = () => {
   const mem = sh(`dumpsys meminfo ${PKG}`, { allowFail: true, quiet: true }).match(/TOTAL(?: PSS)?:?\s+(\d+)/);
@@ -243,6 +260,53 @@ const index = async () => {
   const privacy = await watch('privacy.json', 'privacy', 3000);
   fs.writeFileSync(path.join(DEV, 'privacy.json'), JSON.stringify(privacy, null, 2));
   say(`privacy: ${privacy.rowsWithUnmaskedNumbers} of ${privacy.rowsChecked} stored texts hold a long number the mask missed${privacy.rowsWithUnmaskedNumbers ? ` (shapes: ${Object.keys(privacy.shapes).slice(0, 5).join(', ')})` : ''}`);
+};
+
+/**
+ * What each big model costs in memory, and that they take turns (src/services/ModelMemory.ts):
+ * the app reads the newest photos with the photo readers, then makes their vectors with CLIP's
+ * image model (and with --voice loads the speech model), resting 20 s between, while this samples
+ * `dumpsys meminfo` every 2 s. Nothing is written to the app's index. Indexing is paused for the
+ * check; reopen the app to carry on. The target on a 2–3 GB phone: under 350 MB at any time.
+ */
+const memory = async () => {
+  await launch();
+  sh(`rm -f ${PHONE_BENCH}/memory-done.json ${PHONE_BENCH}/memory-phase.json`, { allowFail: true, quiet: true });
+  const photos = Number(arg('photos', 60));
+  request({ cmd: 'memory', photos, voice: flag('voice') });
+  say(`memory check: ${photos} photos read, then encoded${flag('voice') ? ', then the speech model' : ''} (about ${Math.round((photos * 3 + 120) / 60)} min)…`);
+  const log = path.join(DEV, 'memory-monitor.jsonl');
+  fs.mkdirSync(DEV, { recursive: true });
+  fs.writeFileSync(log, '');
+  const t0 = Date.now();
+  const byPhase = {};
+  for (;;) {
+    const mem = parseMeminfo(sh(`dumpsys meminfo ${PKG}`, { allowFail: true, quiet: true }));
+    const phase = readPhone('memory-phase.json')?.phase ?? 'starting';
+    if (mem) {
+      fs.appendFileSync(log, JSON.stringify({ at: Date.now(), phase, ...mem }) + '\n');
+      (byPhase[phase] = byPhase[phase] || []).push(mem);
+      process.stdout.write(`\r[bench] memory: ${Math.round((Date.now() - t0) / 1000)} s · ${phase} · ${mem.totalMb} MB (native ${mem.parts['Native Heap'] ?? '?'} MB)          `);
+    }
+    const done = readPhone('memory-done.json');
+    if (done) {
+      process.stdout.write('\n');
+      const summary = Object.entries(byPhase).map(([name, samples]) => {
+        const totals = samples.map(m => m.totalMb).sort((a, b) => a - b);
+        const natives = samples.map(m => m.parts['Native Heap'] ?? 0).sort((a, b) => a - b);
+        return { phase: name, samples: samples.length, peakMb: totals[totals.length - 1], medianMb: totals[Math.floor(totals.length / 2)], nativePeakMb: natives[natives.length - 1] };
+      });
+      fs.writeFileSync(path.join(DEV, 'memory.json'), JSON.stringify({ at: Date.now(), done, summary }, null, 2));
+      console.table(summary);
+      const peak = Math.max(...summary.map(p => p.peakMb));
+      say(`peak ${peak} MB (target: under 350 MB). Samples in ${path.relative(process.cwd(), log)}. Indexing was paused for the check: reopen the app to carry on.`);
+      return;
+    }
+    const err = readPhone('error.json');
+    if (err && err.at > t0) throw new Error(`The app reported: ${err.error}`);
+    if (Date.now() - t0 > 60 * 60 * 1000) throw new Error('The memory check took over an hour: is the app still open?');
+    await sleep(2000);
+  }
 };
 
 const search = async () => {
@@ -365,7 +429,7 @@ const prepare = async () => {
   node(path.join(__dirname, 'render.js'), '--out', OUT, '--coco', dir);
 };
 
-const STEPS = { check, build, install, push, grant, index, search, clean, coco, prepare };
+const STEPS = { check, build, install, push, grant, index, memory, search, clean, coco, prepare };
 const OFFLINE = new Set(['build', 'coco', 'prepare']);
 
 const main = async () => {

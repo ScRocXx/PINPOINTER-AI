@@ -13,6 +13,7 @@
 import { NativeModules, Platform } from 'react-native';
 import RNFS from 'react-native-fs';
 import { AppLogger } from '../utils/AppLogger';
+import { claimModels, onMemoryLow } from './ModelMemory';
 
 const { MobileCLIPModule } = NativeModules;
 
@@ -51,23 +52,33 @@ const setTextReady = (ready: boolean) => {
   });
 };
 
-const unloadIdleText = async () => {
+const unloadIdleText = async (why = 'after 10 minutes without a search') => {
+  if (idleTimer) clearTimeout(idleTimer);
   idleTimer = null;
   setTextReady(false);
   try {
     if (MobileCLIPModule?.unloadText) {
       await MobileCLIPModule.unloadText();
-      AppLogger.info('EmbeddingService', 'Text encoder freed after 10 minutes without a search');
+      AppLogger.info('EmbeddingService', `Text encoder freed ${why}`);
     }
   } catch (e) {
     AppLogger.warn('EmbeddingService', 'Text encoder unload failed', e);
   }
 };
 
+let memoryHooked = false;
+
 /** A search just used the text encoder: restart the idle countdown. */
 const noteTextUsed = () => {
   if (idleTimer) clearTimeout(idleTimer);
   idleTimer = setTimeout(unloadIdleText, TEXT_IDLE_UNLOAD_MS);
+  // When Android says memory is low, the text encoder goes too; the next search loads it again.
+  if (!memoryHooked) {
+    memoryHooked = true;
+    onMemoryLow(() => {
+      if (textReady) unloadIdleText('because memory is low').catch(() => undefined);
+    });
+  }
 };
 
 /** True while the text encoder is loaded (between a search and the idle unload). */
@@ -90,15 +101,22 @@ export const __resetTextModelState = () => {
   idleTimer = null;
   textReady = false;
   readyListeners.clear();
+  memoryHooked = false;
 };
 
-/** Generate a 512-dim image embedding (runs vision encoder, ~40-65ms) */
+/**
+ * Generate a 512-dim image embedding (runs vision encoder, ~40-65ms). The
+ * image model and the photo readers take turns in memory (ModelMemory): the
+ * first call after reading photos frees the readers first, so make vectors in
+ * rounds (GallerySync), not one between each read.
+ */
 export const encodeImage = async (imagePath: string): Promise<Float32Array | null> => {
   try {
     if (!MobileCLIPModule) {
       AppLogger.warn('EmbeddingService', 'MobileCLIPModule not available');
       return null;
     }
+    await claimModels('clip');
     const rawArray: number[] = await MobileCLIPModule.encodeImage(imagePath);
     return new Float32Array(rawArray);
   } catch (e) {

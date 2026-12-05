@@ -1,0 +1,871 @@
+{
+ "tiles": [
+  "id",
+  "bills",
+  "bank",
+  "medical",
+  "insurance",
+  "tax",
+  "tickets",
+  "study",
+  "other"
+ ],
+ "samples": 142,
+ "heldOutSamples": 69,
+ "clean": {
+  "all": {
+   "total": 142,
+   "right": 142,
+   "other": 19,
+   "wrongTile": 0,
+   "rightPct": 100,
+   "otherPct": 13.4,
+   "wrongTilePct": 0
+  },
+  "papersInOtherPct": 0,
+  "byGroup": {
+   "id": {
+    "total": 15,
+    "right": 15,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "medical": {
+    "total": 14,
+    "right": 14,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "bills": {
+    "total": 23,
+    "right": 23,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "bank": {
+    "total": 16,
+    "right": 16,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "tax": {
+    "total": 10,
+    "right": 10,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "insurance": {
+    "total": 9,
+    "right": 9,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "tickets": {
+    "total": 10,
+    "right": 10,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "study": {
+    "total": 24,
+    "right": 24,
+    "other": 1,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 4.2,
+    "wrongTilePct": 0
+   },
+   "other": {
+    "total": 21,
+    "right": 21,
+    "other": 18,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 85.7,
+    "wrongTilePct": 0
+   }
+  },
+  "misses": []
+ },
+ "ocr": {
+  "all": {
+   "total": 142,
+   "right": 142,
+   "other": 19,
+   "wrongTile": 0,
+   "rightPct": 100,
+   "otherPct": 13.4,
+   "wrongTilePct": 0
+  },
+  "papersInOtherPct": 0,
+  "byGroup": {
+   "id": {
+    "total": 15,
+    "right": 15,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "medical": {
+    "total": 14,
+    "right": 14,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "bills": {
+    "total": 23,
+    "right": 23,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "bank": {
+    "total": 16,
+    "right": 16,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "tax": {
+    "total": 10,
+    "right": 10,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "insurance": {
+    "total": 9,
+    "right": 9,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "tickets": {
+    "total": 10,
+    "right": 10,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "study": {
+    "total": 24,
+    "right": 24,
+    "other": 1,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 4.2,
+    "wrongTilePct": 0
+   },
+   "other": {
+    "total": 21,
+    "right": 21,
+    "other": 18,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 85.7,
+    "wrongTilePct": 0
+   }
+  },
+  "misses": []
+ },
+ "name": {
+  "all": {
+   "total": 142,
+   "right": 129,
+   "other": 36,
+   "wrongTile": 3,
+   "rightPct": 90.8,
+   "otherPct": 25.4,
+   "wrongTilePct": 2.1
+  },
+  "papersInOtherPct": 8.3,
+  "byGroup": {
+   "id": {
+    "total": 15,
+    "right": 13,
+    "other": 2,
+    "wrongTile": 1,
+    "rightPct": 86.7,
+    "otherPct": 13.3,
+    "wrongTilePct": 6.7
+   },
+   "medical": {
+    "total": 14,
+    "right": 10,
+    "other": 3,
+    "wrongTile": 1,
+    "rightPct": 71.4,
+    "otherPct": 21.4,
+    "wrongTilePct": 7.1
+   },
+   "bills": {
+    "total": 23,
+    "right": 21,
+    "other": 2,
+    "wrongTile": 0,
+    "rightPct": 91.3,
+    "otherPct": 8.7,
+    "wrongTilePct": 0
+   },
+   "bank": {
+    "total": 16,
+    "right": 15,
+    "other": 2,
+    "wrongTile": 0,
+    "rightPct": 93.8,
+    "otherPct": 12.5,
+    "wrongTilePct": 0
+   },
+   "tax": {
+    "total": 10,
+    "right": 8,
+    "other": 1,
+    "wrongTile": 1,
+    "rightPct": 80,
+    "otherPct": 10,
+    "wrongTilePct": 10
+   },
+   "insurance": {
+    "total": 9,
+    "right": 9,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "tickets": {
+    "total": 10,
+    "right": 9,
+    "other": 1,
+    "wrongTile": 0,
+    "rightPct": 90,
+    "otherPct": 10,
+    "wrongTilePct": 0
+   },
+   "study": {
+    "total": 24,
+    "right": 23,
+    "other": 4,
+    "wrongTile": 0,
+    "rightPct": 95.8,
+    "otherPct": 16.7,
+    "wrongTilePct": 0
+   },
+   "other": {
+    "total": 21,
+    "right": 21,
+    "other": 21,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 100,
+    "wrongTilePct": 0
+   }
+  },
+  "misses": [
+   {
+    "name": "CamScanner 03-12-2024 10.15.pdf",
+    "want": "id",
+    "got": "other"
+   },
+   {
+    "name": "AppointmentReceipt.pdf",
+    "want": "id",
+    "got": "bills"
+   },
+   {
+    "name": "OD123456789012345678.pdf",
+    "want": "bills",
+    "got": "other"
+   },
+   {
+    "name": "DOC-20251012-WA0005.pdf",
+    "want": "bills",
+    "got": "other"
+   },
+   {
+    "name": "CamScanner 10-12-2025 11.20.pdf",
+    "want": "bank",
+    "got": "other"
+   },
+   {
+    "name": "Report_123456789.pdf",
+    "want": "medical",
+    "got": "other"
+   },
+   {
+    "name": "DOC-20251010-WA0003.pdf",
+    "want": "medical",
+    "got": "other"
+   },
+   {
+    "name": "Certificate_12345678901.pdf",
+    "want": "medical",
+    "got": "study"
+   },
+   {
+    "name": "report hindi.pdf",
+    "want": "medical",
+    "got": "other"
+   },
+   {
+    "name": "ChallanReceipt.pdf",
+    "want": "tax",
+    "got": "bills"
+   },
+   {
+    "name": "intimation.pdf",
+    "want": "tax",
+    "got": "other"
+   },
+   {
+    "name": "4512345678.pdf",
+    "want": "tickets",
+    "got": "other"
+   },
+   {
+    "name": "KCS501_2023-24.pdf",
+    "want": "study",
+    "got": "other"
+   }
+  ]
+ },
+ "heldOut": {
+  "all": {
+   "total": 69,
+   "right": 69,
+   "other": 9,
+   "wrongTile": 0,
+   "rightPct": 100,
+   "otherPct": 13,
+   "wrongTilePct": 0
+  },
+  "papersInOtherPct": 0,
+  "byGroup": {
+   "id": {
+    "total": 9,
+    "right": 9,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "bills": {
+    "total": 12,
+    "right": 12,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "bank": {
+    "total": 6,
+    "right": 6,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "tax": {
+    "total": 5,
+    "right": 5,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "medical": {
+    "total": 7,
+    "right": 7,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "insurance": {
+    "total": 5,
+    "right": 5,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "tickets": {
+    "total": 7,
+    "right": 7,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "study": {
+    "total": 8,
+    "right": 8,
+    "other": 1,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 12.5,
+    "wrongTilePct": 0
+   },
+   "other": {
+    "total": 10,
+    "right": 10,
+    "other": 8,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 80,
+    "wrongTilePct": 0
+   }
+  },
+  "misses": []
+ },
+ "heldOutOcr": {
+  "all": {
+   "total": 69,
+   "right": 69,
+   "other": 9,
+   "wrongTile": 0,
+   "rightPct": 100,
+   "otherPct": 13,
+   "wrongTilePct": 0
+  },
+  "papersInOtherPct": 0,
+  "byGroup": {
+   "id": {
+    "total": 9,
+    "right": 9,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "bills": {
+    "total": 12,
+    "right": 12,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "bank": {
+    "total": 6,
+    "right": 6,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "tax": {
+    "total": 5,
+    "right": 5,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "medical": {
+    "total": 7,
+    "right": 7,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "insurance": {
+    "total": 5,
+    "right": 5,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "tickets": {
+    "total": 7,
+    "right": 7,
+    "other": 0,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "study": {
+    "total": 8,
+    "right": 8,
+    "other": 1,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 12.5,
+    "wrongTilePct": 0
+   },
+   "other": {
+    "total": 10,
+    "right": 10,
+    "other": 8,
+    "wrongTile": 0,
+    "rightPct": 100,
+    "otherPct": 80,
+    "wrongTilePct": 0
+   }
+  },
+  "misses": []
+ },
+ "msPerPaper": 0.037,
+ "msPerPaperRemembered": 0,
+ "bench": {
+  "all": {
+   "total": 2466,
+   "right": 2450,
+   "other": 1911,
+   "wrongTile": 16,
+   "rightPct": 99.4,
+   "otherPct": 77.5,
+   "wrongTilePct": 0.6
+  },
+  "byCategory": {
+   "electricity": {
+    "total": 123,
+    "right": 123,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "bills": 123
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "water": {
+    "total": 12,
+    "right": 12,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "bills": 12
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "gas": {
+    "total": 18,
+    "right": 18,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "bills": 18
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "id": {
+    "total": 49,
+    "right": 49,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "id": 49
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "medicine": {
+    "total": 30,
+    "right": 30,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "medical": 30
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "prescription": {
+    "total": 25,
+    "right": 25,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "medical": 25
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "report": {
+    "total": 18,
+    "right": 18,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "medical": 18
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "bank": {
+    "total": 14,
+    "right": 14,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "bank": 14
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "payment": {
+    "total": 167,
+    "right": 167,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "bills": 167
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "sms": {
+    "total": 70,
+    "right": 66,
+    "other": 57,
+    "wrongTile": 4,
+    "landed": {
+     "other": 57,
+     "bank": 8,
+     "medical": 4,
+     "bills": 1
+    },
+    "rightPct": 94.3,
+    "otherPct": 81.4,
+    "wrongTilePct": 5.7
+   },
+   "salary": {
+    "total": 12,
+    "right": 12,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "bank": 12
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "insurance": {
+    "total": 7,
+    "right": 7,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "insurance": 7
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "certificate": {
+    "total": 10,
+    "right": 10,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "study": 6,
+     "id": 4
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "property": {
+    "total": 3,
+    "right": 3,
+    "other": 3,
+    "wrongTile": 0,
+    "landed": {
+     "other": 3
+    },
+    "rightPct": 100,
+    "otherPct": 100,
+    "wrongTilePct": 0
+   },
+   "ticket": {
+    "total": 20,
+    "right": 20,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "tickets": 20
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "recharge": {
+    "total": 25,
+    "right": 25,
+    "other": 0,
+    "wrongTile": 0,
+    "landed": {
+     "bills": 25
+    },
+    "rightPct": 100,
+    "otherPct": 0,
+    "wrongTilePct": 0
+   },
+   "greeting": {
+    "total": 63,
+    "right": 63,
+    "other": 63,
+    "wrongTile": 0,
+    "landed": {
+     "other": 63
+    },
+    "rightPct": 100,
+    "otherPct": 100,
+    "wrongTilePct": 0
+   },
+   "wedding": {
+    "total": 7,
+    "right": 7,
+    "other": 7,
+    "wrongTile": 0,
+    "landed": {
+     "other": 7
+    },
+    "rightPct": 100,
+    "otherPct": 100,
+    "wrongTilePct": 0
+   },
+   "chat": {
+    "total": 715,
+    "right": 712,
+    "other": 712,
+    "wrongTile": 3,
+    "landed": {
+     "other": 712,
+     "bank": 3
+    },
+    "rightPct": 99.6,
+    "otherPct": 99.6,
+    "wrongTilePct": 0.4
+   },
+   "news": {
+    "total": 250,
+    "right": 250,
+    "other": 250,
+    "wrongTile": 0,
+    "landed": {
+     "other": 250
+    },
+    "rightPct": 100,
+    "otherPct": 100,
+    "wrongTilePct": 0
+   },
+   "quote": {
+    "total": 496,
+    "right": 496,
+    "other": 496,
+    "wrongTile": 0,
+    "landed": {
+     "other": 496
+    },
+    "rightPct": 100,
+    "otherPct": 100,
+    "wrongTilePct": 0
+   },
+   "shop": {
+    "total": 150,
+    "right": 142,
+    "other": 142,
+    "wrongTile": 8,
+    "landed": {
+     "other": 142,
+     "medical": 8
+    },
+    "rightPct": 94.7,
+    "otherPct": 94.7,
+    "wrongTilePct": 5.3
+   },
+   "product": {
+    "total": 120,
+    "right": 120,
+    "other": 120,
+    "wrongTile": 0,
+    "landed": {
+     "other": 120
+    },
+    "rightPct": 100,
+    "otherPct": 100,
+    "wrongTilePct": 0
+   },
+   "notice": {
+    "total": 62,
+    "right": 61,
+    "other": 61,
+    "wrongTile": 1,
+    "landed": {
+     "other": 61,
+     "tax": 1
+    },
+    "rightPct": 98.4,
+    "otherPct": 98.4,
+    "wrongTilePct": 1.6
+   }
+  }
+ }
+}

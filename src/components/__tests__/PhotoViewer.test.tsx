@@ -179,7 +179,7 @@ describe('PhotoViewer', () => {
       await fireEvent.press(pan);
     });
     await waitFor(() => expect(setString).toHaveBeenCalledWith('ABCPV1204K'));
-    expect(readPhoto).toHaveBeenCalledWith('content://media/1', { embed: false });
+    expect(readPhoto).toHaveBeenCalledWith('content://media/1');
     expect(screen.getByText('PAN copied')).toBeTruthy();
     // The screen still shows it hidden.
     expect(screen.getByRole('button', { name: 'PAN, ABCPV••••K' })).toBeTruthy();

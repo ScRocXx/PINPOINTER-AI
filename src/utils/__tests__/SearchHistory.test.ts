@@ -7,6 +7,8 @@
  *   the query to the front (newest first); cap MAX_HISTORY = 30
  * - deleteSearchItem: case-insensitive removal, but does NOT trim the argument
  * - clearSearchHistory: removes the key entirely
+ * - personal numbers (phone, Aadhaar, account, PNR) are saved masked, and
+ *   entries an older build saved as typed are masked when read
  */
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -233,6 +235,54 @@ describe('searches typed slowly', () => {
         await saveSearch('pan', 1);
         await saveSearch('ration card', 2);
         expect((await loadSearchHistory()).map(h => h.query)).toEqual(['ration card', 'pan']);
+    });
+});
+
+describe('personal numbers in saved searches', () => {
+    const stored = async () => (await AsyncStorage.getItem('search_history')) ?? '';
+
+    it('saves a typed phone, account or PNR number masked, as the index stores it', async () => {
+        await saveSearch('9876543210', 2);
+        await saveSearch('A/c No 30123456789', 1);
+        await saveSearch('PNR 4521367890', 1);
+        expect((await loadSearchHistory()).map(h => h.query)).toEqual([
+            'PNR ******7890',
+            'A/c No *******6789',
+            '******3210',
+        ]);
+        expect(await stored()).not.toMatch(/987654|012345|452136/);
+    });
+
+    it('masks searches an older build saved as typed, and saves them masked', async () => {
+        await AsyncStorage.setItem('search_history', JSON.stringify([
+            { query: 'aadhaar 1234 5678 9012', timestamp: 1, resultCount: 1 },
+            { query: 'electricity bill', timestamp: 0, resultCount: 4 },
+        ]));
+        const history = await loadSearchHistory();
+        expect(history.map(h => h.query)).toEqual(['aadhaar ****-****-9012', 'electricity bill']);
+        expect(history[0].resultCount).toBe(1);
+        expect(await stored()).not.toContain('5678');
+    });
+
+    it('does not rewrite storage when nothing needed masking', async () => {
+        await saveSearch('electricity bill', 4);
+        (AsyncStorage.setItem as jest.Mock).mockClear();
+        await loadSearchHistory();
+        expect(AsyncStorage.setItem).not.toHaveBeenCalled();
+    });
+
+    it('keeps one entry for the same number written two ways', async () => {
+        await saveSearch('9876543210', 1);
+        await saveSearch('98765 43210', 3);
+        const history = await loadSearchHistory();
+        expect(history.map(h => h.query)).toEqual(['******3210']);
+        expect(history[0].resultCount).toBe(3);
+    });
+
+    it('keeps the number the person reached, not the digits typed on the way', async () => {
+        await saveSearch('98765', 0);
+        await saveSearch('9876543210', 1);
+        expect((await loadSearchHistory()).map(h => h.query)).toEqual(['******3210']);
     });
 });
 

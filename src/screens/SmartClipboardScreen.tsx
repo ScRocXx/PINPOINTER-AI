@@ -22,6 +22,7 @@ import {
 } from '../components/ui';
 import { Colors, Elevation, GUTTER, MAX_FONT_SCALE, Radius, Space, Touch, Type } from '../theme';
 import { useStrings } from '../i18n';
+import { useSteadyText } from '../hooks/useSteadyText';
 import { RootStackParamList } from '../navigation/types';
 import { analyzeImage } from '../utils/VisionPipeline';
 import { AppLogger } from '../utils/AppLogger';
@@ -66,6 +67,8 @@ export const SmartClipboardScreen: React.FC = () => {
   const [phase, setPhase] = useState<Phase>(route.params?.scanUri ? 'reading' : 'start');
   const [imageUri, setImageUri] = useState<string | null>(route.params?.scanUri ?? null);
   const [text, setText] = useState('');
+  // Uncontrolled field: fast typing can't lose letters (see useSteadyText).
+  const steadyText = useSteadyText(text, setText);
   const [clips, setClips] = useState<Clip[]>(sessionClips);
   const [photoOpen, setPhotoOpen] = useState(false);
 
@@ -85,8 +88,8 @@ export const SmartClipboardScreen: React.FC = () => {
     setText('');
     setPhase('reading');
     try {
-      // Scan only shows the words: no CLIP vector needed.
-      const result = await analyzeImage(uri, { embed: false });
+      // Scan only shows the words (analyzeImage never runs CLIP).
+      const result = await analyzeImage(uri);
       if (!alive.current || id !== request.current) {
         return;
       }
@@ -302,8 +305,10 @@ export const SmartClipboardScreen: React.FC = () => {
                   {t('scan.textFound')}
                 </AppText>
                 <TextInput
-                  value={text}
-                  onChangeText={setText}
+                  ref={steadyText.inputRef}
+                  key={steadyText.inputKey}
+                  defaultValue={steadyText.defaultValue}
+                  onChangeText={steadyText.handleChangeText}
                   multiline
                   scrollEnabled={false}
                   textAlignVertical="top"
