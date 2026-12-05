@@ -85,8 +85,10 @@ export const indexDocument = (
   /** When the photo was taken or the PDF last changed (ms), for date searches. */
   takenAt: number | null = null,
 ): number | null => {
-  // C2 fix: Mask PII (Aadhaar/PAN/phone) at the single chokepoint so no caller can bypass it
+  // C2 fix: Mask PII (Aadhaar, PAN, phone, account, card, PNR) at the single chokepoint so no
+  // caller can bypass it: the words and the title (a PDF's title can be its file name).
   content = maskSensitiveData(content ?? '');
+  title = title == null ? null : maskSensitiveData(title);
   // Sound keys + concept ids for Indian-language search (after masking, so
   // they are built from what is actually stored).
   if (content.trim()) content = withSearchTail(content, title);

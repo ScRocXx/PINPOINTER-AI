@@ -6,7 +6,7 @@ import { open } from '@op-engineering/op-sqlite';
 import { AppLogger } from '../utils/AppLogger';
 import { seedFileStateFromIndex } from './fileState';
 import { maskSensitiveData } from '../utils/DataMasking';
-import { withSearchTail } from '../utils/SearchKeys';
+import { SEARCH_TAIL_MARK, visibleContent, withSearchTail } from '../utils/SearchKeys';
 
 // ─── Singleton DB ───────────────────────────────────────────────────────────
 
@@ -190,20 +190,39 @@ export const setupDatabase = () => {
 // once, in its own transaction; add new ones to the end, never edit old ones.
 // (The CREATE/ALTER statements above predate this and stay idempotent.)
 
+/** Rows read at a time when re-masking (a phone held ~16,000; all at once held all their text in memory). */
+const REMASK_PAGE = 500;
+
 /**
- * Masks stored text and titles again with the current rules (migrations 5, 6).
- * The fts_update trigger keeps the FTS table in step.
+ * Masks stored text and titles again with the current rules (migrations 5, 6,
+ * 7), a page of rows at a time. A row whose words change gets its search tail
+ * rebuilt from the masked words, so no key made from the number stays behind
+ * (a shape key of "3O12345678l" is most of the account number). The
+ * fts_update trigger keeps the FTS table in step.
  */
 const remaskStoredText = (): void => {
   const db = getDb();
-  const rows = (db.executeSync('SELECT id, title, content FROM document_index;')?.rows ?? []) as Array<{
-    id: number; title: string | null; content: string | null;
-  }>;
-  for (const r of rows) {
-    const content = r.content == null ? null : maskSensitiveData(r.content);
-    const title = r.title == null ? null : maskSensitiveData(r.title);
-    if (content !== r.content) db.executeSync('UPDATE document_index SET content = ? WHERE id = ?;', [content, r.id]);
-    if (title !== r.title) db.executeSync('UPDATE document_index SET title = ? WHERE id = ?;', [title, r.id]);
+  for (let after = 0; ;) {
+    const rows = (db.executeSync(
+      'SELECT id, title, content FROM document_index WHERE id > ? ORDER BY id LIMIT ?',
+      [after, REMASK_PAGE],
+    )?.rows ?? []) as Array<{ id: number; title: string | null; content: string | null }>;
+    if (rows.length === 0) return;
+    for (const r of rows) {
+      const title = r.title == null ? null : maskSensitiveData(r.title);
+      let content = r.content;
+      if (r.content != null) {
+        const words = visibleContent(r.content);
+        const masked = maskSensitiveData(words);
+        // The tail is built from the title too, so a title that changes rebuilds it as well.
+        if (masked !== words || title !== r.title) {
+          content = r.content.includes(SEARCH_TAIL_MARK) ? withSearchTail(masked, title) : masked;
+        }
+      }
+      if (content !== r.content) db.executeSync('UPDATE document_index SET content = ? WHERE id = ?;', [content, r.id]);
+      if (title !== r.title) db.executeSync('UPDATE document_index SET title = ? WHERE id = ?;', [title, r.id]);
+    }
+    after = rows[rows.length - 1].id;
   }
 };
 
@@ -306,6 +325,15 @@ const MIGRATIONS: Migration[] = [
     version: 6,
     name: 'mask numbers OCR misread a digit of',
     // maskSensitiveData now reads "4746 9769 1O85" as the Aadhaar it is.
+    up: () => remaskStoredText(),
+  },
+  {
+    version: 7,
+    name: 'mask bank account, card and PNR numbers',
+    // maskSensitiveData now hides account numbers the paper labels ("A/c No",
+    // "खाता संख्या") or prints next to an IFSC code, card numbers and Aadhaar
+    // VIDs, and PNRs. The Redmi test (Nov 2026) found a long number (account,
+    // PNR, reference) in full in about 600 of its 15,931 stored texts.
     up: () => remaskStoredText(),
   },
 ];

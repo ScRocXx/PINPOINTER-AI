@@ -11,6 +11,7 @@
  * copies is only the words that were read.
  */
 import { CONCEPT_PREFIX, conceptsForText, conceptsForWord } from './ConceptTable';
+import { maskQuery } from './DataMasking';
 import { containsDevanagari, enrichHindi, lookupEnglish } from './HindiTranslit';
 import { bhashaKey, bhashaKeysFor, romanize, tokenizeWords, containsIndic, normalizeIndic } from './IndicText';
 import { toleranceTokens } from './OcrTolerance';
@@ -141,10 +142,12 @@ export const termsForQueryWord = (word: string): QueryWordTerms => {
 /**
  * Splits a raw query into clean words in ANY script. (The old `[^\w\s-]`
  * filter in search.ts is ASCII-only and deleted every Hindi letter, so Hindi
- * queries reached the index empty.)
+ * queries reached the index empty.) Personal numbers are masked first, as
+ * stored text masks them: "9876543210" searches "3210", which is what the
+ * paper's "******3210" holds.
  */
 export const queryWords = (query: string): string[] =>
-    normalizeIndic(query)
+    normalizeIndic(maskQuery(query))
         .replace(/[^\p{L}\p{M}\p{N}\s-]/gu, ' ')
         .split(/\s+/)
         .filter(w => w.length > 0);
