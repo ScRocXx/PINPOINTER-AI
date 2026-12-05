@@ -11,15 +11,18 @@ jest.mock('../../utils/AppLogger', () => ({
 
 import {
   SPEECH_IDLE_UNLOAD_MS,
+  SPEECH_IDLE_UNLOAD_WHILE_INDEXING_MS,
   VOICE_USED_KEY,
   __resetSpeechModel,
   ensureSpeechModel,
   getSpeechModelState,
   isSpeechModelReady,
   noteVoiceSearchUsed,
+  releaseSpeechModel,
   subscribeSpeechModel,
   warmUpForVoiceUsers,
 } from '../SpeechModel';
+import { LOW_MEMORY_PAUSE_MS, __resetModelMemory, isMemoryFree, noteMemoryLow, waitForMemory } from '../ModelMemory';
 import { voiceStatusOf } from '../ModelService';
 import { __resetVoiceHotwords } from '../VoiceHotwords';
 
@@ -29,6 +32,7 @@ const setHotwords = NativeModules.SherpaOnnxModule.setHotwords as jest.Mock;
 
 beforeEach(() => {
   __resetSpeechModel();
+  __resetModelMemory();
   __resetVoiceHotwords();
   setHotwords.mockClear();
   initSTT.mockReset();
@@ -112,6 +116,92 @@ describe('idle unload (Whisper held ~530 MB for good on the phone run)', () => {
   });
 });
 
+describe('the voice model and indexing take turns (Whisper on top of the photo readers: 1.15 GB)', () => {
+  const releaseSTT = NativeModules.SherpaOnnxModule.releaseSTT as jest.Mock;
+  const unloadVision = NativeModules.MobileCLIPModule.unloadVision as jest.Mock;
+  const flush = async () => {
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+  };
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    releaseSTT.mockReset().mockResolvedValue(true);
+    unloadVision.mockClear();
+  });
+  afterEach(() => {
+    __resetSpeechModel();
+    __resetModelMemory();
+    jest.useRealTimers();
+  });
+
+  it('indexing lets go of its models before the voice model loads, and waits while it is loaded', async () => {
+    await ensureSpeechModel('en');
+    expect(unloadVision).toHaveBeenCalledTimes(1);
+    expect(unloadVision.mock.invocationCallOrder[0]).toBeLessThan(initSTT.mock.invocationCallOrder[0]);
+    expect(isMemoryFree()).toBe(false);
+
+    await releaseSpeechModel();
+    expect(releaseSTT).toHaveBeenCalledTimes(1);
+    expect(getSpeechModelState()).toBe('idle');
+    expect(isMemoryFree()).toBe(true);
+  });
+
+  it('a failed load lets indexing go on', async () => {
+    initSTT.mockRejectedValueOnce(new Error('out of memory'));
+    expect(await ensureSpeechModel('en')).toBe(false);
+    expect(isMemoryFree()).toBe(true);
+  });
+
+  it('when indexing is waiting, the model is freed a minute after the last voice search instead of five', async () => {
+    await ensureSpeechModel('en');
+    let indexingWent = false;
+    waitForMemory().then(() => {
+      indexingWent = true;
+    });
+
+    await jest.advanceTimersByTimeAsync(SPEECH_IDLE_UNLOAD_WHILE_INDEXING_MS - 1000);
+    expect(releaseSTT).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(3000);
+    expect(releaseSTT).toHaveBeenCalledTimes(1);
+    expect(getSpeechModelState()).toBe('idle');
+    expect(indexingWent).toBe(true);
+  });
+
+  it('without indexing waiting, the five minutes stay', async () => {
+    await ensureSpeechModel('en');
+    await jest.advanceTimersByTimeAsync(SPEECH_IDLE_UNLOAD_WHILE_INDEXING_MS * 2);
+    expect(releaseSTT).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(SPEECH_IDLE_UNLOAD_MS);
+    expect(releaseSTT).toHaveBeenCalledTimes(1);
+  });
+
+  it('Android saying memory is low frees it at once, but never mid-recording', async () => {
+    await ensureSpeechModel('en');
+    releaseSTT.mockResolvedValueOnce(false); // recording right now
+    noteMemoryLow('test');
+    await flush();
+    expect(releaseSTT).toHaveBeenCalledTimes(1);
+    expect(getSpeechModelState()).toBe('ready');
+
+    jest.advanceTimersByTime(LOW_MEMORY_PAUSE_MS);
+    noteMemoryLow('again');
+    await flush();
+    expect(releaseSTT).toHaveBeenCalledTimes(2);
+    expect(getSpeechModelState()).toBe('idle');
+  });
+
+  it('a model it could not free while recording is still freed when the countdown runs out again', async () => {
+    await ensureSpeechModel('en');
+    releaseSTT.mockResolvedValueOnce(false);
+    await releaseSpeechModel();
+    expect(getSpeechModelState()).toBe('ready');
+
+    await jest.advanceTimersByTimeAsync(SPEECH_IDLE_UNLOAD_MS);
+    expect(releaseSTT).toHaveBeenCalledTimes(2);
+    expect(getSpeechModelState()).toBe('idle');
+  });
+});
+
 describe('warmUpForVoiceUsers', () => {
   it('leaves the model unloaded for someone who never used voice search', async () => {
     expect(await warmUpForVoiceUsers()).toBe(false);
@@ -169,6 +259,7 @@ describe('the app language picks the model', () => {
     initSTT.mockReturnValueOnce(new Promise<boolean>((resolve) => { finish = resolve; }));
     const english = ensureSpeechModel('en');
     const hindi = ensureSpeechModel('hi');
+    await new Promise(r => setImmediate(r)); // indexing lets go of its models first
     expect(initSTT).toHaveBeenCalledTimes(1);
     finish(true);
     expect(await english).toBe(true);

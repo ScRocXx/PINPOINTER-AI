@@ -13,6 +13,7 @@ import { prepareImportedPdfs } from './PdfImport';
 import { AppLogger } from './AppLogger';
 import { isQuiet, waitForQuiet } from '../services/InteractionGate';
 import { isDeviceOk, waitForDeviceOk } from '../services/DeviceGate';
+import { isMemoryFree, waitForMemory } from '../services/ModelMemory';
 
 const MAX_DEPTH = 4;
 
@@ -112,6 +113,7 @@ export const performDocumentSync = async (
         // A PDF takes seconds of OCR: start the next one when nobody is using the phone.
         if (!isQuiet()) await waitForQuiet(() => !!cancelRef?.current);
         if (!isDeviceOk()) await waitForDeviceOk(() => !!cancelRef?.current); // hot or nearly flat phone
+        if (!isMemoryFree()) await waitForMemory(() => !!cancelRef?.current); // voice search, or Android low on memory
         if (cancelRef?.current) return { status: 'done', processed, total, wasCancelled: true };
         const fileUri = fileUriOf(doc);
         // No transaction here: the pipeline awaits OCR for seconds, and its
