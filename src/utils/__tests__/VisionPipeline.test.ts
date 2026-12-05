@@ -4,10 +4,11 @@
  * Pipeline under test (src/utils/VisionPipeline.ts):
  *   0. Downsample via ImageResizer (soft-fail → original URI)
  *   1. OCR LATIN + DEVANAGARI in parallel (Promise.allSettled → '' on reject)
- *   2. encodeImage embedding (null on failure — non-fatal)
- *   3. Clean text → early exit (TEXT, object detection BYPASSED)
- *   4. Garbage/empty text → ImageLabeling fallback (OBJECT) or EMPTY
+ *   2. Clean text → early exit (TEXT, object detection BYPASSED)
+ *   3. Garbage/empty text → ImageLabeling fallback (OBJECT) or EMPTY
  *   finally: delete the ImageResizer temp file (only when resized URI differs)
+ * Words only: CLIP never runs here (gallery sync makes vectors in rounds), so
+ * the tests check MobileCLIPModule.encodeImage is never called.
  *
  * Mock control: the four module mocks below are auto-applied from __mocks__/,
  * and NativeModules.MobileCLIPModule is stubbed in jest.setup.js.
@@ -18,6 +19,7 @@ import ImageLabeling from '@react-native-ml-kit/image-labeling';
 import ImageResizer from 'react-native-image-resizer';
 import RNFS from 'react-native-fs';
 import { analyzeImage } from '../VisionPipeline';
+import { __resetModelMemory, claimModels } from '../../services/ModelMemory';
 
 // ─── Mock handles ────────────────────────────────────────────────────────────
 const recognizeMock = TextRecognition.recognize as jest.Mock;
@@ -91,13 +93,12 @@ describe('VisionPipeline — analyzeImage', () => {
             expect(result.content).toBe('Hello World');
         });
 
-        test('embedding is a Float32Array when MobileCLIP encoding succeeds', async () => {
+        test('reads the words only: CLIP never runs (gallery sync makes vectors in rounds)', async () => {
             setOCR('Hello World');
-            encodeImageNative.mockResolvedValue(new Array(512).fill(0.25));
             const result = await analyzeImage(IMG);
 
-            expect(result.embedding).toBeInstanceOf(Float32Array);
-            expect(result.embedding!.length).toBe(512);
+            expect(encodeImageNative).not.toHaveBeenCalled();
+            expect(result).not.toHaveProperty('embedding');
         });
 
         test('OCR is invoked twice — once per script (LATIN + DEVANAGARI)', async () => {
@@ -305,14 +306,13 @@ describe('VisionPipeline — analyzeImage', () => {
             expect(result.raw_text).not.toContain('Label9');
         });
 
-        test('OBJECT result shape: index, content, status, embedding', async () => {
+        test('OBJECT result shape: index, content, status', async () => {
             setOCR('');
             const labels = ['Coffee', 'Cup'];
             setLabels([
                 { text: 'Coffee', confidence: 0.9 },
                 { text: 'Cup', confidence: 0.8 },
             ]);
-            encodeImageNative.mockResolvedValue([0.1, 0.2]);
             const result = await analyzeImage(IMG);
 
             expect(result.detection_type).toBe('OBJECT');
@@ -320,7 +320,7 @@ describe('VisionPipeline — analyzeImage', () => {
             expect(result.search_index).toEqual(labels);
             expect(result.content).toBe('Coffee Cup');
             expect(result.optimized_status).toBe('Object_Detection_Bypassed: False');
-            expect(result.embedding).toBeInstanceOf(Float32Array);
+            expect(encodeImageNative).not.toHaveBeenCalled();
         });
     });
 
@@ -350,14 +350,13 @@ describe('VisionPipeline — analyzeImage', () => {
             expect(result.search_index).toEqual([]);
         });
 
-        test('EMPTY still attempts embedding (null when encoding fails)', async () => {
+        test('EMPTY does not run CLIP either', async () => {
             setOCR('');
             setLabels([]);
-            encodeImageNative.mockRejectedValue(new Error('no model'));
             const result = await analyzeImage(IMG);
 
             expect(result.detection_type).toBe('EMPTY');
-            expect(result.embedding).toBeNull();
+            expect(encodeImageNative).not.toHaveBeenCalled();
         });
     });
 
@@ -393,35 +392,14 @@ describe('VisionPipeline — analyzeImage', () => {
             expect(result.search_index).toEqual([]);
         });
 
-        test('MobileCLIP encodeImage rejects → embedding null but TEXT still returned', async () => {
-            setOCR('Hello World');
-            encodeImageNative.mockRejectedValue(new Error('clip not loaded'));
-            const result = await analyzeImage(IMG);
-
-            expect(result.detection_type).toBe('TEXT');
-            expect(result.embedding).toBeNull();
-            expect(result.search_index).toEqual(['Hello', 'World']);
-        });
-
-        test('embed: false reads the words and never runs CLIP (PDF pages, Scan)', async () => {
-            setOCR('Hello World');
-            const result = await analyzeImage(IMG, { embed: false });
-
-            expect(result.detection_type).toBe('TEXT');
-            expect(result.raw_text).toBe('Hello World');
-            expect(result.embedding).toBeNull();
-            expect(encodeImageNative).not.toHaveBeenCalled();
-        });
-
         test('ImageResizer rejects → soft fail: continues with original URI', async () => {
             resizeMock.mockRejectedValue(new Error('OOM'));
             setOCR('Hello World');
             const result = await analyzeImage(IMG);
 
             expect(result.detection_type).toBe('TEXT');
-            // OCR + embedding ran against the ORIGINAL uri, not a resized one
+            // OCR ran against the ORIGINAL uri, not a resized one
             expect(recognizeMock).toHaveBeenCalledWith(IMG, LATIN_SCRIPT);
-            expect(encodeImageNative).toHaveBeenCalledWith(IMG);
         });
 
         test('resize failure never attempts temp-file cleanup', async () => {
@@ -459,14 +437,13 @@ describe('VisionPipeline — analyzeImage', () => {
             expect(unlinkMock).toHaveBeenCalledWith('/cache/vision-9f3a2c.jpg');
         });
 
-        test('OCR and embedding run against the RESIZED uri, not the original', async () => {
+        test('OCR runs against the RESIZED uri, not the original', async () => {
             setResizedUri(RESIZED);
             setOCR('Hello World');
             await analyzeImage(IMG);
 
             expect(recognizeMock).toHaveBeenCalledWith(RESIZED, LATIN_SCRIPT);
             expect(recognizeMock).toHaveBeenCalledWith(RESIZED, DEVANAGARI_SCRIPT);
-            expect(encodeImageNative).toHaveBeenCalledWith(RESIZED);
             expect(recognizeMock).not.toHaveBeenCalledWith(IMG, expect.anything());
         });
 
@@ -505,9 +482,6 @@ describe('VisionPipeline — analyzeImage', () => {
                 if (script !== LATIN_SCRIPT) return { text: '' };
                 return { text: uri.includes('img-a') ? 'Alpha Document' : 'Beta Document' };
             });
-            encodeImageNative.mockImplementation(async (uri: string) =>
-                uri.includes('img-a') ? [1, 2, 3] : [4, 5, 6],
-            );
 
             const [ra, rb] = await Promise.all([
                 analyzeImage('file:///photos/img-a.jpg'),
@@ -518,8 +492,6 @@ describe('VisionPipeline — analyzeImage', () => {
             expect(rb.detection_type).toBe('TEXT');
             expect(ra.raw_text).toBe('Alpha Document');
             expect(rb.raw_text).toBe('Beta Document');
-            expect(Array.from(ra.embedding!)).toEqual([1, 2, 3]);
-            expect(Array.from(rb.embedding!)).toEqual([4, 5, 6]);
             expect(ra.search_index).not.toContain('Beta');
             expect(rb.search_index).not.toContain('Alpha');
         });
@@ -528,32 +500,41 @@ describe('VisionPipeline — analyzeImage', () => {
 
 describe('analyzeImage — one decode with the native PhotoReader', () => {
     const readText = jest.fn();
+    const release = jest.fn(async () => true);
     beforeEach(async () => {
         jest.requireActual('../ScriptPlanner').__resetScriptPlanner();
-        (NativeModules as Record<string, unknown>).PhotoReader = { readText };
+        __resetModelMemory();
+        (NativeModules as Record<string, unknown>).PhotoReader = { readText, release };
         readText.mockReset();
     });
     afterEach(() => {
         delete (NativeModules as Record<string, unknown>).PhotoReader;
     });
 
-    it('reads the original once: no resized copy, CLIP gets the original too', async () => {
+    it('reads the original once: no resized copy, and no CLIP', async () => {
         readText.mockResolvedValue({ results: [{ script: 'latin', text: 'Electricity bill amount 1240' }, { script: 'devanagari', text: '' }] });
         const result = await analyzeImage(IMG);
         expect(resizeMock).not.toHaveBeenCalled();
         expect(recognizeMock).not.toHaveBeenCalled();
         expect(readText).toHaveBeenCalledWith(IMG, expect.objectContaining({ scripts: ['latin', 'devanagari'], labelBelowChars: 20 }));
-        expect(encodeImageNative).toHaveBeenCalledWith(IMG);
+        expect(encodeImageNative).not.toHaveBeenCalled();
         expect(result.detection_type).toBe('TEXT');
         expect(result.raw_text).toBe('Electricity bill amount 1240');
     });
 
-    it('skips CLIP with embed: false', async () => {
+    it('claims the readers first: CLIP\'s image model is freed before a photo is read', async () => {
+        const unloadVision = NativeModules.MobileCLIPModule.unloadVision as jest.Mock;
         readText.mockResolvedValue({ results: [{ script: 'latin', text: 'Electricity bill amount 1240' }] });
-        const result = await analyzeImage(IMG, { embed: false });
-        expect(encodeImageNative).not.toHaveBeenCalled();
-        expect(result.embedding).toBeNull();
-        expect(result.raw_text).toBe('Electricity bill amount 1240');
+        await claimModels('clip'); // a vector round just ran
+
+        await analyzeImage(IMG);
+
+        expect(unloadVision).toHaveBeenCalledTimes(1);
+        expect(unloadVision.mock.invocationCallOrder[0]).toBeLessThan(readText.mock.invocationCallOrder[0]);
+        expect(release).not.toHaveBeenCalled();
+
+        await analyzeImage(IMG); // the readers are still claimed: nothing is freed again
+        expect(unloadVision).toHaveBeenCalledTimes(1);
     });
 
     it('keeps only the Hindi lines of the Devanagari pass, so English is not stored twice', async () => {

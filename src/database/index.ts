@@ -32,6 +32,7 @@ export {
   countCheckedFiles,
   setFingerprint,
   findTwin,
+  findTwinWithVector,
   fingerprintsFor,
 } from './fileState';
 export type { FileKind, FileState, PendingWork, ReadyCounts, Stage, StageStatus } from './fileState';

@@ -47,6 +47,7 @@ const EXPECTED_EXPORTS = [
   'setTakenAt',
   'setFingerprint',
   'findTwin',
+  'findTwinWithVector',
   'fingerprintsFor',
   'getEmbedding',
   'markEmbedDone',

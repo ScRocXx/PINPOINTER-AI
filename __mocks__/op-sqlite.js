@@ -239,6 +239,14 @@ class MockDB {
       const hit = [...this.files.values()].find((f) => f.fingerprint === fp && f.uri !== except && f.ocr_status === 'done');
       return { rows: hit ? [{ uri: hit.uri }] : [] };
     }
+    // ... and whose vector is made by the current model
+    if (/^SELECT uri FROM files WHERE fingerprint = \? AND uri != \? AND embed_status = 'done' AND embed_model = \? LIMIT 1/i.test(q)) {
+      const [fp, except, model] = params;
+      const hit = [...this.files.values()].find(
+        (f) => f.fingerprint === fp && f.uri !== except && f.embed_status === 'done' && f.embed_model === model,
+      );
+      return { rows: hit ? [{ uri: hit.uri }] : [] };
+    }
     if (/^SELECT uri, fingerprint FROM files WHERE fingerprint IS NOT NULL AND uri IN \(/i.test(q)) {
       const wanted = new Set(params);
       const rows = [...this.files.values()]

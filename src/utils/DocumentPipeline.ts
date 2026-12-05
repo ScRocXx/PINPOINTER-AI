@@ -183,8 +183,8 @@ const rasterizeAndOCR = async (
         for (let i = 0; i < imagePaths.length; i++) {
             try {
                 const imageUri = `file://${imagePaths[i]}`;
-                // Words only: PDFs have no vector, so don't run CLIP on the page.
-                const result = await analyzeImage(imageUri, { embed: false });
+                // Words only (analyzeImage never runs CLIP): PDFs have no vector.
+                const result = await analyzeImage(imageUri);
 
                 if (result.content) {
                     // Truncate per-page content to prevent DB bloat

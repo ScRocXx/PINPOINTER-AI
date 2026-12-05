@@ -61,7 +61,6 @@ const ocrResult = (
     content,
     search_index: [content],
     optimized_status: 'OCR_RAN',
-    embedding: null,
 });
 
 /** Minimal fake PDF bytes with embedded text in a BT…ET block using the Tj operator. */
@@ -288,10 +287,10 @@ describe('Scanned PDF — rasterize + OCR path', () => {
         await processPDF(PDF_PATH);
 
         expect(analyzeImage).toHaveBeenCalledTimes(3);
-        // Words only: a PDF page never gets a CLIP vector.
-        expect(analyzeImage).toHaveBeenNthCalledWith(1, 'file:///tmp/p1.jpg', { embed: false });
-        expect(analyzeImage).toHaveBeenNthCalledWith(2, 'file:///tmp/p2.jpg', { embed: false });
-        expect(analyzeImage).toHaveBeenNthCalledWith(3, 'file:///tmp/p3.jpg', { embed: false });
+        // analyzeImage reads words only: a PDF page never gets a CLIP vector.
+        expect(analyzeImage).toHaveBeenNthCalledWith(1, 'file:///tmp/p1.jpg');
+        expect(analyzeImage).toHaveBeenNthCalledWith(2, 'file:///tmp/p2.jpg');
+        expect(analyzeImage).toHaveBeenNthCalledWith(3, 'file:///tmp/p3.jpg');
     });
 
     test('combines per-page OCR content and reports OCR_COMPLETE', async () => {

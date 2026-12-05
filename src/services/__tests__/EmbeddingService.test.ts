@@ -38,12 +38,17 @@ describe('areClipModelsAvailable', () => {
 
 describe('areClipModelsAvailable without the native module', () => {
   it('is false', async () => {
-    jest.resetModules();
-    const { NativeModules } = require('react-native');
-    const saved = NativeModules.MobileCLIPModule;
-    delete NativeModules.MobileCLIPModule;
+    // isolateModules, not resetModules: the other tests keep the modules they were written against.
+    let fresh!: typeof import('../EmbeddingService');
+    let NativeModules!: Record<string, unknown>;
+    let saved: unknown;
+    jest.isolateModules(() => {
+      NativeModules = require('react-native').NativeModules;
+      saved = NativeModules.MobileCLIPModule;
+      delete NativeModules.MobileCLIPModule;
+      fresh = require('../EmbeddingService');
+    });
     try {
-      const fresh = require('../EmbeddingService') as typeof import('../EmbeddingService');
       await expect(fresh.areClipModelsAvailable()).resolves.toBe(false);
     } finally {
       NativeModules.MobileCLIPModule = saved;
@@ -124,6 +129,25 @@ describe('text model lifetime', () => {
     expect(clip().unloadText).toHaveBeenCalledTimes(1);
   });
 
+  it('frees the model at once when Android says memory is low; the next search loads it again', async () => {
+    const memory = jest.requireActual('../ModelMemory') as typeof import('../ModelMemory');
+    memory.__resetModelMemory();
+    svc.__resetTextModelState();
+    await svc.warmUpText();
+    memory.noteMemoryLow('test');
+    await jest.advanceTimersByTimeAsync(0);
+    expect(clip().unloadText).toHaveBeenCalledTimes(1);
+    expect(svc.isTextModelReady()).toBe(false);
+
+    // the countdown it had is gone with it
+    await jest.advanceTimersByTimeAsync(svc.TEXT_IDLE_UNLOAD_MS);
+    expect(clip().unloadText).toHaveBeenCalledTimes(1);
+
+    await svc.encodeText('bill');
+    expect(svc.isTextModelReady()).toBe(true);
+    memory.__resetModelMemory();
+  });
+
   it('copes with an older app build without unloadText, and with an unload error', async () => {
     const saved = clip().unloadText;
     delete (NativeModules.MobileCLIPModule as Record<string, unknown>).unloadText;
@@ -138,5 +162,41 @@ describe('text model lifetime', () => {
     await svc.warmUpText();
     await jest.advanceTimersByTimeAsync(svc.TEXT_IDLE_UNLOAD_MS);
     expect(svc.isTextModelReady()).toBe(false);
+  });
+});
+
+describe('the image model takes turns with the photo readers', () => {
+  const { NativeModules } = require('react-native');
+  const svc = jest.requireActual('../EmbeddingService') as typeof import('../EmbeddingService');
+  const memory = jest.requireActual('../ModelMemory') as typeof import('../ModelMemory');
+  const release = jest.fn(async () => true);
+  const encodeImage = () => NativeModules.MobileCLIPModule.encodeImage as jest.Mock;
+
+  beforeEach(() => {
+    memory.__resetModelMemory();
+    release.mockClear();
+    NativeModules.PhotoReader = { release };
+    encodeImage().mockClear().mockResolvedValue(new Array(512).fill(0.1));
+  });
+  afterEach(() => {
+    delete NativeModules.PhotoReader;
+    memory.__resetModelMemory();
+  });
+
+  it('frees the readers before the first vector after reading, and not again for the rest of the round', async () => {
+    await memory.claimModels('reader'); // photos were just read
+
+    const first = await svc.encodeImage('file:///a.jpg');
+    await svc.encodeImage('file:///b.jpg');
+
+    expect(first).toBeInstanceOf(Float32Array);
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(release.mock.invocationCallOrder[0]).toBeLessThan(encodeImage().mock.invocationCallOrder[0]);
+    expect(encodeImage()).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed encode still returns null', async () => {
+    encodeImage().mockRejectedValueOnce(new Error('no model'));
+    await expect(svc.encodeImage('file:///a.jpg')).resolves.toBeNull();
   });
 });

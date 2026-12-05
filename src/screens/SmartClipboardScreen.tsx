@@ -85,8 +85,8 @@ export const SmartClipboardScreen: React.FC = () => {
     setText('');
     setPhase('reading');
     try {
-      // Scan only shows the words: no CLIP vector needed.
-      const result = await analyzeImage(uri, { embed: false });
+      // Scan only shows the words (analyzeImage never runs CLIP).
+      const result = await analyzeImage(uri);
       if (!alive.current || id !== request.current) {
         return;
       }
