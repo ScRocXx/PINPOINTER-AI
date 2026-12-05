@@ -57,11 +57,12 @@ class NativePdfModule(reactContext: ReactApplicationContext) :
     }
 
     /**
-     * Rasterize up to `maxPages` of a PDF into JPEG images.
+     * Rasterize up to `maxPages` of a PDF into JPEG images, one page at a time.
      * Returns an array of absolute file paths to the generated JPEGs.
      *
      * Uses Android's built-in PdfRenderer (no external dependency).
-     * Resolution: 2x scale for crisp OCR results on ML Kit.
+     * Resolution: up to 2x, at most PdfPageSize.MAX_SIDE px on the longer side
+     * (an A4 page comes out about 1,130 x 1,600, what PhotoReader reads at anyway).
      */
     @ReactMethod
     fun rasterizePages(filePath: String, maxPages: Int, promise: Promise) {
@@ -91,15 +92,9 @@ class NativePdfModule(reactContext: ReactApplicationContext) :
                     val page = renderer.openPage(i)
                     var bitmap: Bitmap? = null
                     try {
-                        // H6 fix: cap scale by total pixels to prevent OOM on oversized pages
-                        val totalPixels = page.width.toLong() * page.height.toLong()
-                        val scale = if (totalPixels > 4_000_000) 1 else 2
-
-                        bitmap = Bitmap.createBitmap(
-                            page.width * scale,
-                            page.height * scale,
-                            Bitmap.Config.ARGB_8888
-                        )
+                        // At most 1,600 px: a 2 GB phone can't spare a 35 MB page.
+                        val (width, height) = PdfPageSize.forPage(page.width, page.height)
+                        bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 
                         val canvas = android.graphics.Canvas(bitmap)
                         canvas.drawColor(android.graphics.Color.WHITE)
