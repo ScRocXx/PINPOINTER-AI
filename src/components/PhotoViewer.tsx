@@ -55,8 +55,11 @@ export interface PhotoViewerProps {
   testID?: string;
 }
 
-/** Mask from DataMasking ("XXXX XXXX 4821"): show the "numbers hidden" note. */
-const MASKED = /X{4}/;
+/**
+ * A number DataMasking hid ("****-****-4821", "*******6789") or a banking app
+ * printed hidden ("XXXXXX4821"): show the "numbers hidden" note.
+ */
+const MASKED = /\*{4}|X{4}/;
 
 /**
  * The photo viewer: the photo on a dark stage lit softly from above, with
