@@ -23,7 +23,11 @@ class MainActivity : ReactActivity() {
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
+    // null, not savedInstanceState: react-native-screens can't rebuild its fragments after
+    // Android killed the app in the background, and reopening it from Recents crashed
+    // ("Unable to instantiate fragment com.swmansion.rnscreens…"). React Navigation restores
+    // its own state; the fragments must start fresh.
+    super.onCreate(null)
     // A PDF shared to Pinpointer from another app (Share > Pinpointer)
     if (savedInstanceState == null) DocumentAccessModule.handleShareIntent(this, intent)
   }

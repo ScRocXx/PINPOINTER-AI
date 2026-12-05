@@ -7,10 +7,12 @@
  */
 import { Platform } from 'react-native';
 import RNFS from 'react-native-fs';
-import { isFileIndexed, noteFileSeen, markOcrDone, markStageFailed } from '../database';
+import { isFileIndexed, noteFileSeen, markOcrDone, markStageFailed, setTakenAt } from '../database';
 import { processPDF } from './DocumentPipeline';
 import { prepareImportedPdfs } from './PdfImport';
 import { AppLogger } from './AppLogger';
+import { isQuiet, waitForQuiet } from '../services/InteractionGate';
+import { isDeviceOk, waitForDeviceOk } from '../services/DeviceGate';
 
 const MAX_DEPTH = 4;
 
@@ -24,6 +26,17 @@ export type DocumentSyncResult =
  * folders skipped). Returns null when nothing was found, which on Android
  * usually means scoped storage blocked the scan.
  */
+/**
+ * WhatsApp's received documents (Android 11+ keeps them under Android/media;
+ * older installs under /WhatsApp), and WhatsApp Business'. Readable with
+ * All files access. FINDINGS 3: PDFs sent on WhatsApp were never found.
+ */
+export const WHATSAPP_DIRS = [
+    'Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents',
+    'WhatsApp/Media/WhatsApp Documents',
+    'Android/media/com.whatsapp.w4b/WhatsApp Business/Media/WhatsApp Business Documents',
+];
+
 export const scanForPDFs = async (): Promise<RNFS.ReadDirItem[] | null> => {
     const pdfFiles: RNFS.ReadDirItem[] = [];
 
@@ -47,8 +60,9 @@ export const scanForPDFs = async (): Promise<RNFS.ReadDirItem[] | null> => {
 
     // Target standard user-accessible directories
     const targetDirs = Platform.OS === 'android'
-        // + copies of PDFs from picked folders, picked files and Share
-        ? [RNFS.DownloadDirectoryPath, `${RNFS.ExternalStorageDirectoryPath}/Documents`, ...(await prepareImportedPdfs())]
+        // + WhatsApp's received documents (where most papers arrive in India), then
+        // copies of PDFs from picked folders, picked files and Share
+        ? [RNFS.DownloadDirectoryPath, `${RNFS.ExternalStorageDirectoryPath}/Documents`, ...WHATSAPP_DIRS.map(d => `${RNFS.ExternalStorageDirectoryPath}/${d}`), ...(await prepareImportedPdfs())]
         : [RNFS.DocumentDirectoryPath];
 
     for (const dir of targetDirs) {
@@ -95,6 +109,10 @@ export const performDocumentSync = async (
     let processed = 0;
     for (const doc of docsToProcess) {
         if (cancelRef?.current) return { status: 'done', processed, total, wasCancelled: true };
+        // A PDF takes seconds of OCR: start the next one when nobody is using the phone.
+        if (!isQuiet()) await waitForQuiet(() => !!cancelRef?.current);
+        if (!isDeviceOk()) await waitForDeviceOk(() => !!cancelRef?.current); // hot or nearly flat phone
+        if (cancelRef?.current) return { status: 'done', processed, total, wasCancelled: true };
         const fileUri = fileUriOf(doc);
         // No transaction here: the pipeline awaits OCR for seconds, and its
         // only write is one synchronous indexDocument call at the end.
@@ -102,6 +120,8 @@ export const performDocumentSync = async (
             await processPDF(fileUri);
             // The pipeline logs and swallows save errors, so check the row landed.
             if (!isFileIndexed(fileUri)) throw new Error('PDF row was not written');
+            // "pichhle mahine ka bill": the paper dates from when the file last changed.
+            setTakenAt(fileUri, doc.mtime ? doc.mtime.getTime() : null);
             markOcrDone(fileUri, 'DOCUMENT');
             AppLogger.info('DocumentSync', `Pipeline complete for: ${doc.name}`);
         } catch (pipelineError) {

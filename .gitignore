@@ -115,3 +115,14 @@ final_project_audit.md
 
 # Generated code graph (rebuild with `graphify update .`)
 graphify-out/
+
+# Kotlin compiler session files
+android/.kotlin/
+
+# sherpa-onnx AAR: fetched by `npm install` (download-models.js)
+android/app/libs/*.aar
+
+# Search bench: generated gallery, phone runs, reports (tools/search-bench/README.md)
+tools/search-bench/out/
+# Private phone test reports: real names, examples and photos from the owner's gallery. Laptop only, never committed.
+tools/search-bench/private/

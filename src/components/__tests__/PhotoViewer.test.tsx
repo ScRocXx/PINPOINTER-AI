@@ -83,10 +83,22 @@ describe('PhotoViewer', () => {
     expect(screen.queryByRole('button', { name: 'Read text' })).toBeNull();
   });
 
-  it('says ID numbers are hidden when the text was masked', async () => {
-    lookup.mockReturnValue(record({ content: 'Aadhaar XXXX XXXX 4821' }));
+  it('says numbers are hidden when the text was masked', async () => {
+    lookup.mockReturnValue(record({ content: 'Aadhaar ****-****-4821' }));
     await show();
-    expect(screen.getByText('ID numbers are hidden for safety')).toBeTruthy();
+    expect(screen.getByText('Personal numbers are hidden for safety')).toBeTruthy();
+  });
+
+  it('says so for a hidden account number too', async () => {
+    lookup.mockReturnValue(record({ content: 'SBI A/c No. *******6789' }));
+    await show();
+    expect(screen.getByText('Personal numbers are hidden for safety')).toBeTruthy();
+  });
+
+  it('says nothing about hidden numbers when none were hidden', async () => {
+    lookup.mockReturnValue(record());
+    await show();
+    expect(screen.queryByText('Personal numbers are hidden for safety')).toBeNull();
   });
 
   it('marks the searched words', async () => {

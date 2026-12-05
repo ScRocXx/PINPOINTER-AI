@@ -6,7 +6,7 @@ import { open } from '@op-engineering/op-sqlite';
 import { AppLogger } from '../utils/AppLogger';
 import { seedFileStateFromIndex } from './fileState';
 import { maskSensitiveData } from '../utils/DataMasking';
-import { withSearchTail } from '../utils/SearchKeys';
+import { SEARCH_TAIL_MARK, visibleContent, withSearchTail } from '../utils/SearchKeys';
 
 // ─── Singleton DB ───────────────────────────────────────────────────────────
 
@@ -20,7 +20,35 @@ export const getDb = (): ReturnType<typeof open> => {
   return _db;
 };
 
+/**
+ * A second connection, for reads that may take a while (photo look-alike
+ * search scans every vector). Its async execute() runs on op-sqlite's own
+ * thread, so the JS thread stays free to draw; WAL lets it read while
+ * indexing writes on the main connection. Opened on first use, after
+ * setupDatabase() has created the tables.
+ */
+let _readDb: ReturnType<typeof open> | null = null;
+
+export const getReadDb = (): ReturnType<typeof open> => {
+  if (!_readDb) {
+    _readDb = open({ name: 'pinpoint.db' });
+  }
+  return _readDb;
+};
+
 export const closeDatabase = () => {
+  if (_readDb) {
+    const readDb = _readDb;
+    _readDb = null;
+    // In tests open() hands back the same object for the same name.
+    if (readDb !== _db) {
+      try {
+        readDb.close();
+      } catch (e) {
+        AppLogger.warn('DB', 'Failed to close the read connection', e);
+      }
+    }
+  }
   if (_db) {
     try {
       _db.close();
@@ -162,6 +190,42 @@ export const setupDatabase = () => {
 // once, in its own transaction; add new ones to the end, never edit old ones.
 // (The CREATE/ALTER statements above predate this and stay idempotent.)
 
+/** Rows read at a time when re-masking (a phone held ~16,000; all at once held all their text in memory). */
+const REMASK_PAGE = 500;
+
+/**
+ * Masks stored text and titles again with the current rules (migrations 5, 6,
+ * 7), a page of rows at a time. A row whose words change gets its search tail
+ * rebuilt from the masked words, so no key made from the number stays behind
+ * (a shape key of "3O12345678l" is most of the account number). The
+ * fts_update trigger keeps the FTS table in step.
+ */
+const remaskStoredText = (): void => {
+  const db = getDb();
+  for (let after = 0; ;) {
+    const rows = (db.executeSync(
+      'SELECT id, title, content FROM document_index WHERE id > ? ORDER BY id LIMIT ?',
+      [after, REMASK_PAGE],
+    )?.rows ?? []) as Array<{ id: number; title: string | null; content: string | null }>;
+    if (rows.length === 0) return;
+    for (const r of rows) {
+      const title = r.title == null ? null : maskSensitiveData(r.title);
+      let content = r.content;
+      if (r.content != null) {
+        const words = visibleContent(r.content);
+        const masked = maskSensitiveData(words);
+        // The tail is built from the title too, so a title that changes rebuilds it as well.
+        if (masked !== words || title !== r.title) {
+          content = r.content.includes(SEARCH_TAIL_MARK) ? withSearchTail(masked, title) : masked;
+        }
+      }
+      if (content !== r.content) db.executeSync('UPDATE document_index SET content = ? WHERE id = ?;', [content, r.id]);
+      if (title !== r.title) db.executeSync('UPDATE document_index SET title = ? WHERE id = ?;', [title, r.id]);
+    }
+    after = rows[rows.length - 1].id;
+  }
+};
+
 interface Migration {
   version: number;
   name: string;
@@ -217,6 +281,60 @@ const MIGRATIONS: Migration[] = [
         db.executeSync('INSERT INTO fts_index(rowid, content, filePath) SELECT id, content, filePath FROM document_index;');
       }
     },
+  },
+  {
+    version: 3,
+    name: 'when each photo was taken',
+    up: () => {
+      const db = getDb();
+      try {
+        db.executeSync('ALTER TABLE document_index ADD COLUMN taken_at INTEGER;');
+      } catch {
+        // Already there.
+      }
+      db.executeSync('CREATE INDEX IF NOT EXISTS document_taken_at ON document_index(taken_at);');
+      // Rows indexed before: the file time sync recorded is the best guess
+      // (photos: seconds from MediaStore; PDFs: ms from the file system).
+      db.executeSync(`UPDATE document_index SET taken_at = (
+          SELECT CASE WHEN f.kind = 'IMAGE' THEN f.mtime * 1000 ELSE f.mtime END
+          FROM files f WHERE f.uri = document_index.filePath)
+        WHERE taken_at IS NULL;`);
+    },
+  },
+  {
+    version: 4,
+    name: 'file fingerprints for duplicates',
+    up: () => {
+      const db = getDb();
+      try {
+        db.executeSync('ALTER TABLE files ADD COLUMN fingerprint TEXT;');
+      } catch {
+        // Already there.
+      }
+      db.executeSync('CREATE INDEX IF NOT EXISTS files_fingerprint ON files(fingerprint);');
+    },
+  },
+  {
+    version: 5,
+    name: 'mask spaced and +91 mobile numbers',
+    // maskPhone now catches 98765 43210, +91 98765 43210 … (a real phone held
+    // hundreds of them in full).
+    up: () => remaskStoredText(),
+  },
+  {
+    version: 6,
+    name: 'mask numbers OCR misread a digit of',
+    // maskSensitiveData now reads "4746 9769 1O85" as the Aadhaar it is.
+    up: () => remaskStoredText(),
+  },
+  {
+    version: 7,
+    name: 'mask bank account, card and PNR numbers',
+    // maskSensitiveData now hides account numbers the paper labels ("A/c No",
+    // "खाता संख्या") or prints next to an IFSC code, card numbers and Aadhaar
+    // VIDs, and PNRs. The Redmi test (Nov 2026) found a long number (account,
+    // PNR, reference) in full in about 600 of its 15,931 stored texts.
+    up: () => remaskStoredText(),
   },
 ];
 

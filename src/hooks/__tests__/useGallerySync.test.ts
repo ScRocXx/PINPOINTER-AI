@@ -710,6 +710,59 @@ describe('useGallerySync', () => {
       }
     });
 
+    it('carries on a full check that stopped (saved cursor) on launch, without a pop-up (phone bench: 5,823 left waiting)', async () => {
+      jest.useFakeTimers();
+      try {
+        mockedGetIndexedCount.mockReturnValue(10);
+        loadCursor.mockResolvedValue('cursor-42');
+        const { result } = await renderHook(() => useGallerySync());
+        await act(async () => {
+          await result.current.loadPersistedCount();
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(5000);
+        });
+        await act(async () => {
+          await Promise.resolve();
+        });
+        jest.useRealTimers();
+        await act(async () => {
+          await flush();
+          await flush();
+        });
+        expect(fullSync).toHaveBeenCalled();
+        expect(fullSync.mock.calls[0]).toContain('cursor-42');
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('does not resume, and asks nothing, when photos are not allowed', async () => {
+      setPlatform('android', 33);
+      jest.useFakeTimers();
+      try {
+        mockedGetIndexedCount.mockReturnValue(10);
+        loadCursor.mockResolvedValue('cursor-42');
+        const { result } = await renderHook(() => useGallerySync());
+        await act(async () => {
+          await result.current.loadPersistedCount();
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(5000);
+        });
+        jest.useRealTimers();
+        await act(async () => {
+          await flush();
+          await flush();
+        });
+        expect(fullSync).not.toHaveBeenCalled();
+        expect(PermissionsAndroid.request).not.toHaveBeenCalled();
+        expect(PermissionsAndroid.requestMultiple).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it('a backfill that fails to start never breaks the sync flow', async () => {
       backfill.mockImplementation(() => {
         throw new Error('boom');

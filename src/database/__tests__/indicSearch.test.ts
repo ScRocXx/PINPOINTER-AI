@@ -117,9 +117,55 @@ describe('migration 2 (existing installs)', () => {
     expect(paths(searchDocuments('electricity'))).toContain('/old.jpg');
   });
 
+  test('migration 5 masks spaced and +91 mobile numbers already stored', () => {
+    const db = mockDb();
+    db.documents.push({ id: 901, title: 'Call +91 98765 43210', content: 'Ramesh 98765 43210 bill', filePath: '/old-phone.jpg' } as MockDoc);
+    db.userVersion = 4;
+    connection.closeDatabase();
+    connection.setupDatabase();
+
+    const row = mockDb().documents.find(d => d.filePath === '/old-phone.jpg');
+    expect(row?.content).toBe('Ramesh ******3210 bill');
+    expect(row?.title).toBe('Call ******3210');
+    expect(connection.getSchemaVersion()).toBe(connection.SCHEMA_VERSION);
+  });
+
+  test('migration 6 masks an Aadhaar OCR misread a digit of, on phones that already ran 5', () => {
+    const db = mockDb();
+    db.documents.push({ id: 902, title: null, content: 'Aadhaar 4746 9769 1O85', filePath: '/old-slip.jpg' } as MockDoc);
+    db.userVersion = 5;
+    connection.closeDatabase();
+    connection.setupDatabase();
+
+    expect(mockDb().documents.find(d => d.filePath === '/old-slip.jpg')?.content).toBe('Aadhaar ****-****-1085');
+    expect(connection.getSchemaVersion()).toBe(connection.SCHEMA_VERSION);
+  });
+
   test('vault listing shows content without the tail', () => {
     indexDocument('Bill', 'electricity bill', '/docs/bill.pdf', 'DOCUMENT', 'TEXT');
     const vault = getAllDocuments();
     expect(vault[0].content).toBe('electricity bill');
+  });
+});
+
+describe('search keys that are never shown', () => {
+  test('a Hindi photo is found by its English and Hinglish words, which stay out of its text', () => {
+    indexDocument(null, 'कमल का फूल', '/photos/lotus.jpg', 'IMAGE', 'TEXT');
+    expect(paths(searchDocuments('lotus'))).toContain('/photos/lotus.jpg');
+    expect(paths(searchDocuments('kamal'))).toContain('/photos/lotus.jpg');
+    const shown = searchDocuments('lotus').find(d => d.filePath === '/photos/lotus.jpg');
+    expect(shown?.content).toBe('कमल का फूल');
+  });
+
+  test('a misspelling that sounds the same still finds the photo, through the codes in the tail', () => {
+    indexDocument(null, 'trip to kathmandu', '/photos/nepal.jpg', 'IMAGE', 'TEXT');
+    expect(paths(searchDocuments('kathmandoo'))).toEqual(['/photos/nepal.jpg']);
+  });
+
+  test('stored text holds no Soundex codes', () => {
+    indexDocument(null, 'Hello World', '/photos/hello.jpg', 'IMAGE', 'TEXT');
+    const row = mockDb().documents.find(d => d.filePath === '/photos/hello.jpg')!;
+    expect(row.content.split(SEARCH_TAIL_MARK)[0].trim()).toBe('Hello World');
+    expect(row.content.split(SEARCH_TAIL_MARK)[1]).toContain('H400');
   });
 });

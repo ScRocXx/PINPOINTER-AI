@@ -130,6 +130,19 @@ describe('SearchField', () => {
     expect(onVoicePress).toHaveBeenCalled();
   });
 
+  it('leaves the typed letters on the phone: the field is not controlled', async () => {
+    const onChangeText = jest.fn();
+    const { rerender } = await render(<SearchField placeholder="Search" value="" onChangeText={onChangeText} />);
+    await fireEvent.changeText(screen.getByTestId('search-field-input'), 'b');
+    await rerender(<SearchField placeholder="Search" value="b" onChangeText={onChangeText} />);
+    expect(screen.getByTestId('search-field-input').props.value).toBeUndefined();
+    expect(screen.getByTestId('search-field-input').props.defaultValue).toBe('');
+    expect(screen.getByTestId('search-field-clear')).toBeTruthy();
+    // Voice or a past search sets the text from outside.
+    await rerender(<SearchField placeholder="Search" value="aadhaar" onChangeText={onChangeText} />);
+    expect(screen.getByTestId('search-field-input').props.defaultValue).toBe('aadhaar');
+  });
+
   it('uses a custom clear handler and hides clear when empty', async () => {
     const onClear = jest.fn();
     const { rerender } = await render(<SearchField placeholder="Search" value="x" onClear={onClear} />);

@@ -27,6 +27,9 @@ import { useFirstRunGate } from './hooks/useFirstRun';
 import { useMicButton } from './hooks/useMicButton';
 import { AppLogger } from './utils/AppLogger';
 import { scheduleBackgroundIndexing } from './services/BackgroundIndexingTask';
+import { BENCH_BUILD } from './bench/benchFlag';
+import { startBench } from './bench/BenchRunner';
+import { noteInteraction } from './services/InteractionGate';
 
 const Stack = createStackNavigator<StackParamList>();
 const Tabs = createMainTabNavigator<MainTabParamList>();
@@ -74,6 +77,9 @@ const App: React.FC = () => {
         // 2. Let Android index the rest of the gallery while the phone charges
         scheduleBackgroundIndexing();
 
+        // 3. Search bench builds only (tools/search-bench): never in a normal build.
+        if (BENCH_BUILD) startBench();
+
         AppLogger.info('App', 'All systems initialized successfully');
       } catch (error) {
         AppLogger.error('App', 'Initialization failed:', error);
@@ -92,7 +98,8 @@ const App: React.FC = () => {
   const firstRun = useFirstRunGate();
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    // Every touch anywhere tells indexing to wait a moment (InteractionGate).
+    <GestureHandlerRootView style={styles.root} onTouchStart={noteInteraction} onTouchMove={noteInteraction}>
       <SafeAreaProvider>
       <LanguageProvider>
       <ToastProvider>
@@ -108,6 +115,7 @@ const App: React.FC = () => {
           <Stack.Navigator
             // A new install starts with the welcome; otherwise the tabs (Home first)
             initialRouteName={firstRun === 'show' ? 'FirstRun' : 'Main'}
+            // No screen shows the stack's own header: each draws its own.
             screenOptions={{
               // Every screen draws its own header.
               headerShown: false,

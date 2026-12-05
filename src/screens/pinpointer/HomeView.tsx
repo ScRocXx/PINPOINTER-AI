@@ -14,6 +14,7 @@ import {
   SearchField,
 } from '../../components/ui';
 import { StringKey, useStrings } from '../../i18n';
+import { noteInteraction } from '../../services/InteractionGate';
 import { Colors, GUTTER, Radius, Space, Tints } from '../../theme';
 import type { CollectionId } from '../../utils/Collections';
 import type { PinnedItem } from '../../utils/PinnedItems';
@@ -37,6 +38,10 @@ export interface PhotoIndexing {
   /** Photos on the phone. null until known. */
   total: number | null;
   lastChecked: number | null;
+  /** Taking a break: the phone is hot, or the battery low and not charging. */
+  waiting?: 'heat' | 'battery' | null;
+  /** Photo access was taken away (in Settings, or by Android for an unused app). */
+  off?: boolean;
 }
 
 export interface PaperIndexing {
@@ -133,6 +138,7 @@ const HomeStatusArea: React.FC<
           value={status.value}
           actionLabel={t('progress.pause')}
           onAction={onPause}
+          note={photos.waiting ? t(photos.waiting === 'heat' ? 'progress.waitHeat' : 'progress.waitBattery') : undefined}
           testID="home-progress"
         />
       );
@@ -176,18 +182,24 @@ const HomeStatusArea: React.FC<
         />
       );
     case 'checked': {
+      // No photo access: no green tick, say so, and the button asks again.
+      const allChecked = !!photos.lastChecked && !photos.off;
       const lines = [
-        photos.lastChecked ? t('home.photosChecked', { when: ago(photos.lastChecked) }) : t('home.notCheckedYet'),
+        photos.off
+          ? t('home.photosOff')
+          : photos.lastChecked
+            ? t('home.photosChecked', { when: ago(photos.lastChecked) })
+            : t('home.notCheckedYet'),
         papers.lastChecked ? t('home.papersChecked', { when: ago(papers.lastChecked) }) : null,
       ].filter((l): l is string => !!l);
       return (
         <View style={styles.checked} testID="home-checked">
           <View style={styles.checkedTop}>
-            <View style={[styles.checkedBadge, photos.lastChecked ? styles.checkedBadgeDone : null]}>
+            <View style={[styles.checkedBadge, allChecked ? styles.checkedBadgeDone : null]}>
               <Icon
-                name={photos.lastChecked ? 'check' : 'clock'}
+                name={photos.off ? 'photos' : allChecked ? 'check' : 'clock'}
                 size={22}
-                color={photos.lastChecked ? Colors.success : Colors.textSecondary}
+                color={allChecked ? Colors.success : Colors.textSecondary}
                 strokeWidth={2.25}
               />
             </View>
@@ -201,11 +213,13 @@ const HomeStatusArea: React.FC<
           </View>
           <View style={styles.checkedAction}>
             <Button
-              label={photos.lastChecked ? t('progress.checkAgain') : t('home.checkNow')}
+              label={
+                photos.off ? t('onboarding.allowPhotos') : photos.lastChecked ? t('progress.checkAgain') : t('home.checkNow')
+              }
               onPress={() => onCheck(false)}
               variant="ghost"
               size="compact"
-              icon="refresh"
+              icon={photos.off ? 'photos' : 'refresh'}
               testID="home-check"
             />
           </View>
@@ -260,6 +274,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         contentContainerStyle={styles.page}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        onScroll={noteInteraction}
+        scrollEventThrottle={100}
         testID="home-scroll"
       >
         <Reveal index={0} style={styles.header}>
@@ -372,7 +388,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    // Large system fonts: "On this phone" goes under the name instead of over it.
+    flexWrap: 'wrap',
     gap: Space.md,
+    rowGap: Space.sm,
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: Space.sm + 2, flexShrink: 1 },
   privacy: {

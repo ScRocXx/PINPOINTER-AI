@@ -28,6 +28,8 @@ Object.assign(NativeModules, {
   MobileCLIPModule: {
     encodeImage: jest.fn(async () => []),
     encodeText: jest.fn(async () => []),
+    warmUpText: jest.fn(async () => true),
+    unloadText: jest.fn(async () => true),
   },
   NativePdfModule: {
     getPdfInfo: jest.fn(async () => ({ pageCount: 0, title: '' })),
@@ -39,12 +41,21 @@ Object.assign(NativeModules, {
     startRecognition: jest.fn(async () => true),
     stopRecognition: jest.fn(async () => ({ text: '' })),
     cancelRecognition: jest.fn(async () => true),
+    setHotwords: jest.fn(async (own, builtIn) => own.length + (builtIn ? builtIn.length : 0)),
+    releaseSTT: jest.fn(async () => true),
+  },
+  IndexingScheduler: {
+    schedule: jest.fn(async () => true),
+    cancel: jest.fn(async () => true),
+    isScheduled: jest.fn(async () => true),
+    getDeviceState: jest.fn(async () => ({ batteryPct: 80, charging: true, temperatureC: 33, thermalStatus: 0 })),
   },
   StorageModule: {
     openPDF: jest.fn(),
     shareImage: jest.fn(),
     openAllFilesAccessSettings: jest.fn(),
     hasAllFilesAccess: jest.fn(async () => true),
+    fileState: jest.fn(async () => 'present'),
   },
 });
 

@@ -24,13 +24,18 @@ export interface Concept {
     clip: string;
     /** Words in any script and spelling that mean this concept. */
     words: string[];
+    /**
+     * false: everyday words the Hindi speech model already hears right; kept out
+     * of the built-in voice hotwords (services/VoiceHotwords), which have a cap.
+     */
+    hotword?: false;
 }
 
 export const CONCEPTS: Concept[] = [
     // ── IDs and government documents ─────────────────────────────────────
     { id: 'aadhaar', clip: 'aadhaar identity card', words: ['aadhaar', 'aadhar', 'uidai', 'आधार'] },
-    { id: 'pancard', clip: 'pan card', words: ['pancard', 'पैन', 'पैनकार्ड'] },
-    { id: 'voterid', clip: 'voter id card', words: ['voter', 'epic', 'मतदाता', 'वोटर'] },
+    { id: 'pancard', clip: 'pan card', words: ['pancard', 'pan', 'पैन', 'पैनकार्ड', 'आयकर'] },
+    { id: 'voterid', clip: 'voter id card', words: ['voter', 'epic', 'election', 'elector', 'मतदाता', 'वोटर', 'निर्वाचन', 'निर्वाचक'] },
     { id: 'licence', clip: 'driving licence card', words: ['licence', 'license', 'driving', 'लाइसेंस', 'ड्राइविंग'] },
     { id: 'passport', clip: 'passport', words: ['passport', 'पासपोर्ट'] },
     { id: 'ration', clip: 'ration card', words: ['ration', 'राशन'] },
@@ -55,7 +60,7 @@ export const CONCEPTS: Concept[] = [
     { id: 'insurance', clip: 'insurance policy', words: ['insurance', 'policy', 'बीमा', 'bima', 'beema'] },
     { id: 'property', clip: 'property papers', words: ['property', 'deed', 'registry', 'जमीन', 'ज़मीन', 'मकान', 'रजिस्ट्री', 'zameen', 'makaan'] },
     { id: 'rent', clip: 'rent agreement', words: ['rent', 'किराया', 'kiraya'] },
-    { id: 'ticket', clip: 'travel ticket', words: ['ticket', 'pnr', 'irctc', 'टिकट', 'tikat'] },
+    { id: 'ticket', clip: 'travel ticket', words: ['ticket', 'pnr', 'irctc', 'boarding', 'टिकट', 'tikat'] },
     { id: 'train', clip: 'train ticket', words: ['train', 'railway', 'रेल', 'ट्रेन'] },
 
     // ── Health ───────────────────────────────────────────────────────────
@@ -72,7 +77,7 @@ export const CONCEPTS: Concept[] = [
     { id: 'grandmother', clip: 'grandmother', words: ['grandmother', 'grandma', 'दादी', 'नानी', 'आजी', 'dadi', 'nani'] },
     { id: 'grandfather', clip: 'grandfather', words: ['grandfather', 'grandpa', 'दादा', 'नाना', 'आजोबा', 'dada', 'nana'] },
     { id: 'child', clip: 'child', words: ['child', 'children', 'baby', 'kid', 'son', 'daughter', 'बच्चा', 'बच्चे', 'बेटा', 'बेटी', 'bachcha', 'beta', 'beti'] },
-    { id: 'wedding', clip: 'wedding', words: ['wedding', 'marriage', 'शादी', 'विवाह', 'shaadi', 'vivah'] },
+    { id: 'wedding', clip: 'wedding', words: ['wedding', 'marriage', 'invitation', 'weds', 'शादी', 'विवाह', 'shaadi', 'vivah'] },
     { id: 'temple', clip: 'temple', words: ['temple', 'मंदिर', 'mandir', 'கோவில்', 'గుడి'] },
     { id: 'festival', clip: 'festival celebration', words: ['festival', 'puja', 'pooja', 'त्योहार', 'पूजा', 'tyohar'] },
     { id: 'diwali', clip: 'diwali lamps', words: ['diwali', 'deepavali', 'दिवाली', 'दीवाली', 'दीपावली'] },
@@ -85,6 +90,16 @@ export const CONCEPTS: Concept[] = [
     { id: 'letter', clip: 'a letter', words: ['letter', 'पत्र', 'चिट्ठी', 'chitthi'] },
     { id: 'flower', clip: 'flower', words: ['flower', 'फूल', 'phool', 'ফুল', 'பூ'] },
     { id: 'tree', clip: 'tree', words: ['tree', 'पेड़', 'ped'] },
+
+    // ── What photos show (the phone bench sent "kutta" to CLIP as-is) ────
+    { id: 'dog', clip: 'dog', words: ['dog', 'dogs', 'puppy', 'कुत्ता', 'कुत्ते', 'kutta', 'kutte'], hotword: false },
+    { id: 'cat', clip: 'cat', words: ['cat', 'cats', 'kitten', 'बिल्ली', 'billi'], hotword: false },
+    { id: 'cow', clip: 'cow', words: ['cow', 'cows', 'गाय', 'gaay'], hotword: false },
+    { id: 'bird', clip: 'bird', words: ['bird', 'birds', 'पक्षी', 'चिड़िया', 'chidiya', 'pakshi'], hotword: false },
+    { id: 'river', clip: 'river', words: ['river', 'नदी', 'nadi'], hotword: false },
+    { id: 'mountain', clip: 'mountain', words: ['mountain', 'mountains', 'hill', 'पहाड़', 'pahad', 'pahar'], hotword: false },
+    { id: 'friends', clip: 'friends', words: ['friend', 'friends', 'दोस्त', 'dost'], hotword: false },
+    { id: 'sweets', clip: 'indian sweets', words: ['sweets', 'मिठाई', 'mithai'], hotword: false },
 ];
 
 /**
@@ -99,6 +114,7 @@ const HINGLISH = new Set([
     'parivar', 'pariwar', 'aai', 'maa', 'pita', 'babuji', 'dadi', 'nani', 'dada', 'nana',
     'bachcha', 'beta', 'beti', 'shaadi', 'vivah', 'mandir', 'tyohar', 'ghar', 'khana',
     'gaadi', 'gadi', 'tasveer', 'chitthi', 'phool', 'ped',
+    'kutta', 'kutte', 'billi', 'gaay', 'chidiya', 'pakshi', 'nadi', 'pahad', 'pahar', 'dost', 'mithai',
 ]);
 
 /** Token prefix for concept ids in the search index. */
@@ -143,8 +159,22 @@ const stemHindi = (w: string): string => {
     return w;
 };
 
+/** Recent answers: result rows ask for every word of every visible result. */
+const WORD_CACHE_LIMIT = 4096;
+const wordCache = new Map<string, string[]>();
+
 /** Concept ids for one word in any script or spelling. */
 export const conceptsForWord = (word: string): string[] => {
+    let ids = wordCache.get(word);
+    if (!ids) {
+        ids = lookUpConcepts(word);
+        if (wordCache.size >= WORD_CACHE_LIMIT) wordCache.clear();
+        wordCache.set(word, ids);
+    }
+    return ids.length > 0 ? [...ids] : [];
+};
+
+const lookUpConcepts = (word: string): string[] => {
     const f = lowerForm(word);
     if (!f || /\d/.test(f)) return [];
     const hit = exactIndex.get(f)
@@ -175,6 +205,8 @@ export const conceptsForText = (words: string[]): string[] => {
  *  - A Home collection's name ("स्क्रीनशॉट", "ID cards") becomes that
  *    collection's English phrase.
  */
+const CLIP_FILLER = new Set(['a', 'an', 'the', 'or', 'and', 'of']);
+
 export const clipTextForQuery = (query: string, words: string[]): string | null => {
     const collection = collectionForQuery(query);
     if (collection) return collection.clip;
@@ -191,6 +223,15 @@ export const clipTextForQuery = (query: string, words: string[]): string | null 
             parts.push(w);
         }
     }
-    const text = [...new Set(parts)].join(' ').trim();
+    // A phrase whose words are already said is left out ("bijli bill" → "electricity bill", not "… bill bill").
+    const said = new Set<string>();
+    const kept: string[] = [];
+    for (const part of parts) {
+        const meaningful = part.toLowerCase().split(/\s+/).filter(w => w && !CLIP_FILLER.has(w));
+        if (meaningful.length > 0 && meaningful.every(w => said.has(w))) continue;
+        meaningful.forEach(w => said.add(w));
+        kept.push(part);
+    }
+    const text = kept.join(' ').trim();
     return text.length > 0 ? text : query.trim() && !containsIndic(query) ? query.trim() : null;
 };

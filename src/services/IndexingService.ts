@@ -27,9 +27,10 @@ import {
 import { performDocumentSync, type DocumentSyncResult } from '../utils/DocumentSync';
 import { pruneMissingFiles } from '../utils/MissingFiles';
 import { markChecked } from '../utils/LastChecked';
+import { rekeySearchTails } from '../utils/SearchRekey';
 import { AppLogger } from '../utils/AppLogger';
 
-export type JobKind = 'gallery-quick' | 'gallery-quick-background' | 'gallery-deep' | 'documents' | 'backfill' | 'prune';
+export type JobKind = 'gallery-quick' | 'gallery-quick-background' | 'gallery-deep' | 'documents' | 'backfill' | 'prune' | 'rekey';
 
 type CancelRef = { current: boolean };
 
@@ -58,9 +59,9 @@ interface Job {
     reject: (error: unknown) => void;
 }
 
-const BACKGROUND_JOBS: ReadonlySet<JobKind> = new Set(['gallery-quick-background', 'backfill', 'prune']);
+const BACKGROUND_JOBS: ReadonlySet<JobKind> = new Set(['gallery-quick-background', 'backfill', 'prune', 'rekey']);
 /** Jobs that "Pause" stops. PDF sync isn't paused by the gallery's pause button. */
-const PAUSABLE_JOBS: ReadonlySet<JobKind> = new Set(['gallery-quick', 'gallery-quick-background', 'gallery-deep', 'backfill', 'prune']);
+const PAUSABLE_JOBS: ReadonlySet<JobKind> = new Set(['gallery-quick', 'gallery-quick-background', 'gallery-deep', 'backfill', 'prune', 'rekey']);
 
 const isBackground = (kind: JobKind) => BACKGROUND_JOBS.has(kind);
 
@@ -138,9 +139,29 @@ class IndexingServiceImpl {
         return this.enqueue<number>('backfill', 0, (cancel) => backfillEmbeddings(cancel));
     }
 
+    /**
+     * Give rows indexed before the current search keys (SEARCH_KEYS_VERSION)
+     * the new ones, at the lowest priority. Resumes where it stopped.
+     */
+    rekey(): Promise<number> {
+        return this.enqueue<number>('rekey', 0, (cancel) => rekeySearchTails(cancel));
+    }
+
     /** Remove files deleted from the phone from the index, at the lowest priority. */
     pruneMissing(): Promise<number> {
         return this.enqueue<number>('prune', 0, (cancel) => pruneMissingFiles(cancel));
+    }
+
+    /**
+     * Stop background work only: the running job if it is a background one,
+     * and queued background work. A check the person started keeps going.
+     */
+    pauseBackgroundWork() {
+        if (this.current && isBackground(this.current.kind)) {
+            this.current.cancel.current = true;
+        }
+        this.dropQueued((job) => isBackground(job.kind));
+        this.notify();
     }
 
     /** Stop the running gallery job (deep sync saves its cursor) and drop queued background work. */
@@ -172,7 +193,7 @@ class IndexingServiceImpl {
 
     /**
      * Resolves when the queue is empty and nothing is running.
-     * @internal For tests.
+     * @internal For tests and the bench (src/bench).
      */
     async whenIdle(): Promise<void> {
         while (this.current || this.queue.length > 0) {
@@ -216,11 +237,12 @@ class IndexingServiceImpl {
             if (this.current && isBackground(this.current.kind)) {
                 const yielding = this.current;
                 yielding.cancel.current = true;
-                if (yielding.kind === 'backfill') {
-                    yielding.promise.finally(() => {
-                        this.backfill().catch((e) => AppLogger.warn('IndexingService', 'Backfill failed', e));
-                    }).catch(() => undefined);
-                }
+                // Any background job that made way picks up again after the user's work, from its
+                // saved place (the search-key rebuild waited for the next app start on the phone).
+                yielding.promise.finally(() => {
+                    this.enqueue(yielding.kind, yielding.droppedValue, yielding.run)
+                        .catch((e) => AppLogger.warn('IndexingService', `${yielding.kind} failed`, e));
+                }).catch(() => undefined);
             }
         }
         this.notify();

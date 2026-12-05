@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Nothing leaves the phone: ML Kit and other libraries merge INTERNET in (ML Kit
+         sends usage logs with it; the phone bench measured ~86 KB sent in a week).
+         Removed here; src/debug/AndroidManifest.xml puts it back for Metro. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <!-- Photos and files up to Android 12. Android 13+ ignores these, so cap them. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
@@ -25,6 +29,11 @@
         </intent>
     </queries>
 
+    <!-- No backup and no copy to a new phone: the index, search history and stars
+         never leave this phone through Android (cloud backup, device-to-device
+         transfer). allowBackup="false" alone still lets some Android 12+ phones
+         transfer the app's files, so the rules exclude everything too.
+         __tests__/backup.test.js checks this. -->
     <application
       android:usesCleartextTraffic="true"
       android:name=".MainApplication"
@@ -32,10 +41,13 @@
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher_round"
       android:allowBackup="false"
+      android:fullBackupContent="@xml/backup_rules"
+      android:dataExtractionRules="@xml/data_extraction_rules"
       android:requestLegacyExternalStorage="true"
       android:theme="@style/AppTheme"
       android:appComponentFactory="androidx.core.app.CoreComponentFactory"
-      tools:replace="android:appComponentFactory,android:allowBackup">
+      tools:replace="android:appComponentFactory,android:allowBackup,android:fullBackupContent,android:dataExtractionRules"
+      tools:targetApi="31">
       
       <!-- Latin OCR (English) + Devanagari OCR (Hindi) — both bundled at install time -->
       <meta-data
