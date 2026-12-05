@@ -225,8 +225,8 @@ describe('GalleryScreen', () => {
     await renderGallery();
     await fireEvent.press(screen.getByTestId('gallery-photo-1'));
     expect(addRecentPhoto).toHaveBeenCalledWith('content://media/yesterday');
-    const viewer = screen.getByTestId('photo-viewer-panel');
-    expect(within(viewer).getByText('Text in this photo')).toBeTruthy();
+    const viewer = screen.getByTestId('photo-viewer-bar');
+    expect(within(viewer).getByText('Not read yet')).toBeTruthy();
     await fireEvent.press(within(viewer).getByRole('button', { name: 'Read text' }));
     expect(navigate).toHaveBeenCalledWith('SmartClipboard', { scanUri: 'content://media/yesterday' });
   });

@@ -24,6 +24,12 @@ modules). Wrap tab screens in `<WithTabs active="...">`. Keep data hooks in
 a thin container screen and the layout in a view component, so the view can
 be previewed.
 
+A story can show a moment after a touch: `act: { click: 'All text' }` presses
+the button with that name, `tap: [x, y]` and `doubleTap: [x, y]` touch the
+page (real gesture-handler runs in the browser). `shots.mjs` waits for it.
+Sample photos are SVGs in `src/shims/sample.ts`, as base64 data URIs (the
+web build garbles `utf8` ones), with `width` and `height` so their shape is known.
+
 ## What differs from Android
 
 - Fonts, colours, layout and the beam are the real ones. Shadows (`boxShadow`)

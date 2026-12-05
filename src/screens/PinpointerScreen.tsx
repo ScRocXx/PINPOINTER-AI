@@ -229,6 +229,7 @@ export const PinpointerScreen: React.FC = () => {
                     navigation.navigate('SmartClipboard', { scanUri: uri });
                 }}
                 highlightTerms={viewerTerms}
+                query={viewer?.query ?? ''}
                 testID="search-photo-viewer"
             />
         </View>
