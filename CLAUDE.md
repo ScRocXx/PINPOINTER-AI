@@ -118,6 +118,7 @@ cd tools/preview && npm install && npm run dev   # browser preview of the UI kit
 - Logging → `AppLogger`, not `console.log`.
 - Smoothness on 2 GB phones → the JS thread draws the UI: queries that scan many rows (every vector, thousands of rows) go through `getReadDb().execute()`, not `executeSync`; list rows are memoized (SectionList re-creates `renderItem` on every render); screens read shared state through a selector.
 - UI → build from `src/components/ui` and `src/theme` tokens; text through `AppText` and `t()` (add every string to `en` and `hi`); 48dp minimum touch (56dp for main actions); respect Reduce Motion; the beam only on things that find. The old dark `AppColors` palette is gone.
+- Text fields → never a controlled `value`: on the new architecture (Android) a slow re-render echoes old text back and drops letters typed fast. Use `hooks/useSteadyText` (`key`, `defaultValue`, `onChangeText`); `SearchField` and Scan's text box already do.
 - Imports are relative (no path aliases).
 - Tests live in `__tests__/` next to the code. Native modules are mocked in `jest.setup.js` and `__mocks__/`. Add or adjust tests with every change.
 - Don't commit: model files, the sherpa-onnx AAR, keystores or their passwords, `.claude/settings.local.json`, crash logs, `graphify-out/` (gitignored, regenerate with `graphify update .`).
