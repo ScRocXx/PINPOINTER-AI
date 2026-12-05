@@ -26,7 +26,10 @@ import { translate } from '../../i18n/strings';
 
 jest.mock('@react-navigation/native', () => ({ useNavigation: jest.fn() }));
 jest.mock('../../database', () => ({ getAllDocuments: jest.fn(), searchDocuments: jest.fn(() => []) }));
-jest.mock('../../utils/DocumentClassifier', () => ({ classifyDocument: jest.fn() }));
+jest.mock('../../utils/DocumentClassifier', () => ({
+  ...jest.requireActual('../../utils/DocumentClassifier'),
+  classifyDocument: jest.fn(),
+}));
 jest.mock('../../hooks/PinpointerContext', () => ({ usePinpointerShared: jest.fn() }));
 jest.mock('../../hooks/usePdfPlaces', () => ({
   ...jest.requireActual('../../hooks/usePdfPlaces'),
@@ -141,8 +144,11 @@ describe('DocumentVaultScreen', () => {
     expect(screen.getByText(t('progress.allPapersReady', { total: 5 }))).toBeTruthy();
   });
 
-  it('shows six tiles with counts and narrows the list to one kind', async () => {
+  it('shows nine tiles with counts and narrows the list to one kind', async () => {
     await renderPapers();
+    for (const g of ['id', 'bills', 'bank', 'medical', 'insurance', 'tax', 'tickets', 'study', 'other']) {
+      expect(screen.getByTestId(`papers-group-${g}`)).toBeTruthy();
+    }
     const bills = screen.getByTestId('papers-group-bills');
     expect(bills.props.accessibilityLabel).toBe(t('papers.categoryLabel', { name: t('papers.cat.bills'), n: 2 }));
     expect(screen.getByTestId('papers-group-medical').props.accessibilityState).toMatchObject({ disabled: true });

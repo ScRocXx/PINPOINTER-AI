@@ -13,6 +13,7 @@ their numbers to `results/`.
 | `app-typos.exp.ts` | The typos of `typos.exp.ts`, corrected with the shipped code (`SpellingRescue.ts`, vocabulary as `fts5vocab` reads it), only when nothing is found. | `results/app-typos.json` |
 | `hotword-split.exp.py` | Does sherpa-onnx split a hotword into the pieces the Hindi model emits? Its splitter (best total score) against the model's BPE, on 26,604 common Hindi words, for three ways of scoring `bpe.vocab`. | `results/hotword-split.json` |
 | `dump-seeds.exp.ts` + `hindi-seeds.exp.py` | Do built-in hotwords (the app's own search words) help Hindi voice search, and at what boost? 40 everyday searches, 35 sound-alike controls and 11 searches with names, each at three speaking speeds, with the shipped word list and line format. | `results/hindi-seed-words.json`, `results/hindi-seeds.json` |
+| `paper-groups.exp.ts` | Which Papers tile does an Indian PDF land in? 142 tuning samples and 69 held-out ones (`src/utils/__tests__/paperSamples.ts`, made up), stored the way the pipeline stores them and sorted the way the Papers tab sorts them: as written, with OCR slips, and with only the file name readable; plus the search bench's 2,466 texts (chats, news and shop signs belong in Other) and the time per paper. Before the nine-tile rules: 41% right and 78% in Other (file name only: 90% in Other, like the 91% seen on a phone). After: 100% right, Other 13% (the samples that belong there), file name only 91% right; held-out 100%; bench 99.4%. | `results/paper-groups.json` |
 | `hindi-voice.exp.py` | Hindi voice search end to end with the app's exact recogniser settings, on synthetic Hindi speech (Piper Hindi voice, no sampling noise): greedy vs beam vs beam with hotwords, hotword boosts, and how many hotwords are safe for everyday queries. | `results/hindi-voice.json` |
 
 ## Run
@@ -24,6 +25,7 @@ research/experiments/.venv/bin/python research/experiments/make-vocab.py   # wri
 
 npx jest --testMatch '**/research/experiments/ocr-misreads.exp.ts'   # about 6 minutes
 npx jest --testMatch '**/research/experiments/typos.exp.ts'          # about 4 minutes
+npx jest --testMatch '**/research/experiments/paper-groups.exp.ts'   # seconds; EXP_CORPUS=tools/search-bench/out/corpus.jsonl by default
 ```
 
 The two Python scripts need `pip install sentencepiece` (split) or

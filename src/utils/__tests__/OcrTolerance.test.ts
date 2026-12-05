@@ -1,7 +1,7 @@
 import {
     FOLD_PREFIX, JOIN_PREFIX, SHAPE_PREFIX,
     foldSoundKey, foldedSoundKey, joinedNeighbourKeys, looksLikeMisreadOf, matraDrops, shapeKey,
-    tolerantTermsForQueryWord, toleranceTokens,
+    shapeText, tolerantTermsForQueryWord, toleranceTokens,
 } from '../OcrTolerance';
 import { bhashaKey } from '../IndicText';
 
@@ -45,6 +45,19 @@ describe('shapeKey: how a word looks', () => {
         expect(shapeKey('B234')).toBe('');
         expect(shapeKey('a')).toBe('');
         expect(shapeKey('')).toBe('');
+    });
+});
+
+describe('shapeText: shapeKey for a whole text', () => {
+    it('gives every word the same shape shapeKey gives it alone', () => {
+        const words = ['मुगतान', 'भुगतान', 'विल', 'बिल', 'बिजली', 'संख्या', 'ज़मीन', 'प्रमाण', 'रवपत',
+            'rnedicine', 'bi11', 'BiIl', '0range', 'c1ass', 'vvater', 'Electricity', 'Consumer'];
+        expect(shapeText(words.join(' ')).split(' ')).toEqual(words.map(shapeKey));
+    });
+
+    it('keeps spaces, punctuation and numbers where they were', () => {
+        expect(shapeText('Bi11 No: 4411, बिल')).toBe(`${shapeKey('Bi11')} no: 44ll, ${shapeKey('बिल')}`);
+        expect(shapeText('')).toBe('');
     });
 });
 

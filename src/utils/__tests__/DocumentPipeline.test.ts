@@ -215,6 +215,7 @@ describe('Digital PDF — early exit at Phase 2', () => {
         expect(result.status).toBe('TEXT_INDEXED');
         expect(result.classification).toEqual({
             category: 'GENERAL_DOCUMENT',
+            group: 'other',
             emoji: '📄',
             label: 'Document',
             confidence: 0,

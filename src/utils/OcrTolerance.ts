@@ -77,6 +77,23 @@ export const shapeKey = (word: string): string => {
     return [...key].length >= 2 ? key : '';
 };
 
+const DEVANAGARI_RE = /[\u0900-\u097F]/;
+const SHAPE_CLASS_RE = new RegExp(`[${Object.keys(SHAPE_CLASSES).join('')}]`, 'g');
+
+/**
+ * shapeKey for a whole text at once: the same letters made one in every word,
+ * with spaces and punctuation kept (DocumentClassifier reads a paper's words
+ * this way). Faster than a shapeKey per word on 2,000 characters.
+ */
+export const shapeText = (text: string): string => {
+    const latin = latinShape(normalizeIndic(text ?? ''));
+    if (!DEVANAGARI_RE.test(latin)) return latin;
+    return splitNukta(latin)
+        .replace(/[\u093C\u094D\u0902\u0901]/g, '')
+        .replace(/रव/g, 'ख')
+        .replace(SHAPE_CLASS_RE, ch => SHAPE_CLASSES[ch] ?? ch);
+};
+
 /** Fold the sound-key letters that OCR still confuses. */
 export const foldSoundKey = (key: string): string =>
     key

@@ -228,8 +228,8 @@ const enrichAndIndex = (
     status: PdfProcessingStatus,
 ): { classification: ClassificationResult; smartTitle: string } => {
     try {
-        // Classify document type (zero-cost keyword matching)
-        const classification = classifyDocument(rawContent, metadata.fileName);
+        // Classify document type (keyword rules; the path's folders count too)
+        const classification = classifyDocument(rawContent, filePath);
 
         // Generate smart title from content + classification
         const smartTitle = extractSmartTitle(rawContent, metadata.fileName, classification);
@@ -262,7 +262,7 @@ const enrichAndIndex = (
     } catch (error) {
         AppLogger.error('DocumentPipeline', 'Indexing failed', error);
         return {
-            classification: { category: 'GENERAL_DOCUMENT', emoji: '📄', label: 'Document', confidence: 0 },
+            classification: { category: 'GENERAL_DOCUMENT', group: 'other', emoji: '📄', label: 'Document', confidence: 0 },
             smartTitle: metadata.fileName.replace(/\.pdf$/i, ''),
         };
     }
