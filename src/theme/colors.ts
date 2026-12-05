@@ -52,6 +52,8 @@ export const Colors = {
   night: Palette.night, // photo viewer background
   nightGlow: '#221A45', // a violet light at the top of the viewer's stage (never under text)
   scrim: 'rgba(14,12,20,0.56)',
+  nightShade: 'rgba(14,12,20,0.76)', // the photo viewer's header shade: its words pass 4.5:1 even over a white photo
+  nightClear: 'rgba(14,12,20,0)', // where that shade fades out (the night colour, clear, so the fade doesn't grey)
 
   // Text and icons
   text: Palette.ink900, // 18.3:1 on white

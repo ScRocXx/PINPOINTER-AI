@@ -10,10 +10,13 @@ export const formatRupees = (amount: number): string => {
     return `₹${formatCount(whole)}${paise ? `.${String(paise).padStart(2, '0')}` : ''}`;
 };
 
-const dayMs = ({ y, m, d }: FactDate): number => new Date(y, m - 1, d).getTime();
-const isPast = (date: FactDate, now: number): boolean => dayMs(date) + 86400000 <= now;
+/** A printed day, in ms (local midnight). */
+export const dayMs = ({ y, m, d }: FactDate): number => new Date(y, m - 1, d).getTime();
+/** The whole day is over. */
+export const isPast = (date: FactDate, now: number): boolean => dayMs(date) + 86400000 <= now;
 
-const times = (t: T, m: MedicineTimes): string => {
+/** "morning, night, after food": when a prescription says to take it. */
+export const medicineWords = (t: T, m: MedicineTimes): string => {
     const parts: string[] = [];
     if (m.morning) parts.push(t('answer.morning'));
     if (m.afternoon) parts.push(t('answer.afternoon'));
@@ -42,7 +45,7 @@ export const answerLine = (t: T, facts: AnswerFacts, now: number = Date.now()): 
         parts.push(t(isPast(facts.validTill, now) ? 'answer.expired' : 'answer.validTill', { date }));
     }
     if (facts.medicine) {
-        const when = times(t, facts.medicine);
+        const when = medicineWords(t, facts.medicine);
         if (when) parts.push(t('answer.take', { when }));
     }
     return parts.join(' · ');
