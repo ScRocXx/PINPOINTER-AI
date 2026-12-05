@@ -115,7 +115,7 @@ export const ViewerBar: React.FC<ViewerBarProps> = memo(
             />
             {hasText ? (
               <BarAction
-                icon="chevronUp"
+                icon="readText"
                 label={t('viewer.action.text')}
                 hint={t('viewer.showTextHint')}
                 tint={TINT.text}
