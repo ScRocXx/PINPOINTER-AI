@@ -105,9 +105,45 @@ const expandWithSynonyms = (word: string): string[] => {
 };
 
 /**
+ * A number long enough that a paper may hold it masked: an account number or
+ * a PNR the paper labels is stored as "*******6789" (utils/DataMasking), and
+ * the query has no label to tell. Its last four digits find that copy too;
+ * withNumbers() then drops papers that only share those four digits.
+ */
+const MASKABLE_NUMBER = /^\d{6,19}$/;
+
+/** `n` as stored masked: one star per hidden digit (spaces or dashes between), then its last four. */
+const maskedForm = (n: string): RegExp =>
+  new RegExp(`(?<![*\\d])\\*(?:[\\s-]?\\*){${n.length - 5}}[\\s-]?${n.slice(-4)}(?!\\d)`);
+
+/**
+ * The results that hold every long number of the query, in full or masked to
+ * the same length and last four digits ("30123456789" finds "A/c No
+ * *******6789", not "Rs 6789"). Papers with the numbers in full come first:
+ * a masked one may be another number that ends the same way.
+ */
+const withNumbers = (words: string[]): ((docs: DocumentRecord[]) => DocumentRecord[]) => {
+  const numbers = words.filter(w => MASKABLE_NUMBER.test(w)).map(n => ({ n, masked: maskedForm(n) }));
+  if (numbers.length === 0) return docs => docs;
+  const textOf = (doc: DocumentRecord) => `${doc.title ?? ''} ${doc.content ?? ''}`;
+  return docs => {
+    const full: DocumentRecord[] = [];
+    const masked: DocumentRecord[] = [];
+    for (const doc of docs) {
+      const text = textOf(doc);
+      if (numbers.every(({ n }) => text.includes(n))) full.push(doc);
+      else if (numbers.every(({ n, masked: m }) => text.includes(n) || m.test(text))) masked.push(doc);
+    }
+    return [...full, ...masked];
+  };
+};
+
+/**
  * One FTS5 group per query word: the word itself (prefix), its romanized
  * form, its Bhasha sound key and its concept ids. e.g. दवाई →
  *   ("दवाई"* OR "davaaee"* OR "qkdv" OR "qcmedicine")
+ * A long number also matches its last four digits: 30123456789 →
+ *   ("30123456789"* OR "6789")
  */
 const ftsGroup = (word: string): string => {
   const t = termsForQueryWord(word);
@@ -115,6 +151,7 @@ const ftsGroup = (word: string): string => {
   if (t.roman) parts.push(`"${t.roman}"*`);
   if (t.key) parts.push(`"${t.key}"`);
   for (const c of t.concepts) parts.push(`"${c}"`);
+  if (MASKABLE_NUMBER.test(word)) parts.push(`"${word.slice(-4)}"`);
   return parts.length === 1 ? parts[0] : `(${parts.join(' OR ')})`;
 };
 
@@ -361,6 +398,8 @@ const searchByWordsWithPlaceholders = (query: string, wanted = RESULT_LIMIT): Do
     const limit = collection ? COLLECTION_COUNT_CAP : wanted;
     // Keyboard mash ("jjjjjj", "asdfghjkl"): exact matches only, none of the loose layers below.
     const mash = !collection && isMashQuery(words);
+    // A long number matched by its last four digits must be that number, masked.
+    const keep = withNumbers(collection ? [] : words);
 
     if (isFtsAvailable() && safeQuery) {
       try {
@@ -375,12 +414,12 @@ const searchByWordsWithPlaceholders = (query: string, wanted = RESULT_LIMIT): Do
            LIMIT ${limit}`,
           [ftsTerms]
         );
-        results = processResults(ftsResults);
+        results = keep(processResults(ftsResults));
         // Then the typed words as OCR may have misread them ("rnedicine",
         // "मुगतान"), after the exact ones. A collection ("Medicine") too: a
         // paper that says "rnedicine" belongs in it.
         try {
-          if (!mash) results = [...results, ...searchMisread(db, words, results, limit)];
+          if (!mash) results = [...results, ...keep(searchMisread(db, words, results, limit))];
         } catch (err) {
           AppLogger.warn('DB', `Misread search failed for "${trimmed}":`, err);
         }
@@ -421,6 +460,11 @@ const searchByWordsWithPlaceholders = (query: string, wanted = RESULT_LIMIT): Do
         orParts.push('content LIKE ? COLLATE NOCASE');
         params.push(`%${extra}%`);
       }
+      // A long number stored masked keeps its last four digits (withNumbers checks the rest).
+      if (MASKABLE_NUMBER.test(word)) {
+        orParts.push('content LIKE ? COLLATE NOCASE');
+        params.push(`%${word.slice(-4)}%`);
+      }
       // Also match via Soundex code (phonetic matching), only beside other words: a lone word that
       // appears nowhere ("saxophone") matched 20 papers by sound; with nothing found, the typo
       // rescue (edits against the person's own words) runs instead, which the desk bench scores better.
@@ -441,7 +485,7 @@ const searchByWordsWithPlaceholders = (query: string, wanted = RESULT_LIMIT): Do
        LIMIT ${limit}`,
       params
     );
-    results = processResults(likeResults);
+    results = keep(processResults(likeResults));
 
     AppLogger.info('DB', `Enhanced Search for "${trimmed}" took ${Date.now() - t0}ms. Found ${results.length} hits.`);
 
