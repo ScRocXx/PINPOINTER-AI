@@ -27,6 +27,8 @@ class MainApplication : Application(), ReactApplication {
               add(PhotoReaderPackage())
               // Schedules background indexing while charging (IndexingJobService)
               add(IndexingSchedulerPackage())
+              // The encrypted search database's key (Android Keystore) and files
+              add(DatabaseKeyPackage())
             }
 
         override fun getJSMainModuleName(): String = "index"

@@ -29,6 +29,7 @@ import { pruneMissingFiles } from '../utils/MissingFiles';
 import { markChecked } from '../utils/LastChecked';
 import { rekeySearchTails } from '../utils/SearchRekey';
 import { AppLogger } from '../utils/AppLogger';
+import { isDatabaseTemporary } from '../database/connection';
 
 export type JobKind = 'gallery-quick' | 'gallery-quick-background' | 'gallery-deep' | 'documents' | 'backfill' | 'prune' | 'rekey';
 
@@ -73,6 +74,7 @@ class IndexingServiceImpl {
     private listeners = new Set<Listener>();
     private progress = { galleryProcessed: 0, docsProcessed: 0, docsTotal: 0 };
     private pumping = false;
+    private warnedTemporary = false;
     /** Bumped by reset(), so a runner left over from before stops. */
     private generation = 0;
 
@@ -218,6 +220,14 @@ class IndexingServiceImpl {
     // ─── internals ──────────────────────────────────────────────────────────
 
     private enqueue<T>(kind: JobKind, droppedValue: T, run: (cancel: CancelRef) => Promise<T>): Promise<T> {
+        // Without the database key this start, nothing read would be kept: wait for the next start.
+        if (isDatabaseTemporary()) {
+            if (!this.warnedTemporary) {
+                this.warnedTemporary = true;
+                AppLogger.warn('IndexingService', 'Nothing can be saved this start (no database key); indexing waits for the next start');
+            }
+            return Promise.resolve(droppedValue);
+        }
         const existing = this.current?.kind === kind ? this.current : this.queue.find((j) => j.kind === kind);
         if (existing) return existing.promise as Promise<T>;
 
