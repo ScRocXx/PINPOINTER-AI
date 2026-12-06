@@ -1,0 +1,343 @@
+package com.pinpointer.app
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Intent
+import android.os.Build
+import android.os.Handler
+import android.os.IBinder
+import android.os.Looper
+import android.os.PowerManager
+import android.util.Log
+import com.facebook.react.ReactApplication
+import com.facebook.react.ReactInstanceEventListener
+import com.facebook.react.bridge.Arguments
+import com.facebook.react.bridge.ReactContext
+import com.facebook.react.bridge.UiThreadUtil
+import com.facebook.react.jstasks.HeadlessJsTaskConfig
+import com.facebook.react.jstasks.HeadlessJsTaskContext
+import com.facebook.react.jstasks.HeadlessJsTaskEventListener
+
+/**
+ * Keeps indexing going after the person leaves the app (P25), with a quiet
+ * notification: "Getting your photos ready · 1,240 of 7,800", a Pause button,
+ * and a tap that opens the app.
+ *
+ * Two things stopped a backgrounded app's indexing. React Native fires JS
+ * timers only while the activity is on screen or a headless task runs
+ * (JavaTimerManager), and indexing waits on timers between pages and at every
+ * gate, so it stalled within seconds of the person leaving. And phone makers
+ * close or freeze apps in the background, far less often when they run a
+ * foreground service. So this service:
+ *
+ *  - runs in the foreground with a low-importance notification (no sound, no
+ *    pop-up), type mediaProcessing on Android 15+ and dataSync on 10–14
+ *    (ForegroundNote.serviceTypeFor);
+ *  - starts the headless JS task TASK_KEY, which keeps the timers firing and
+ *    ends when IndexingService has no more work (src/services/ForegroundIndexing.ts);
+ *  - holds a partial wake lock while indexing works, so it goes on with the
+ *    screen off, and lets it go while indexing waits (a hot phone, a low
+ *    battery, the charger rule with the app closed: DeviceGate). JS refreshes
+ *    it every minute; if JS stops doing so, it lapses after AWAKE_TIMEOUT_MS.
+ *
+ * Android only lets an app start a foreground service while it is on screen,
+ * so JS starts it (IndexingForegroundModule) while the app is open; it carries
+ * on after the person leaves. Android 15+ allows such a service 6 hours a day
+ * in the background (opening the app resets that): at the limit, onTimeout
+ * stops it, and the work waits for the next app open or the charging-time job.
+ *
+ * Not sticky: if Android closes the app, the charging-time job
+ * (IndexingJobService) and the next app open carry on.
+ */
+class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
+
+    companion object {
+        private const val TAG = "IndexingForeground"
+        /** Must match KEEP_TASK_KEY in src/services/ForegroundIndexing.ts. */
+        const val TASK_KEY = "PinpointerKeepIndexing"
+        /** Must match FOREGROUND_EVENT in src/services/ForegroundIndexing.ts. */
+        const val EVENT = "PinpointerForeground"
+        const val ACTION_START = "com.pinpointer.app.action.KEEP_INDEXING"
+        const val ACTION_PAUSE = "com.pinpointer.app.action.PAUSE_INDEXING"
+        const val CHANNEL_ID = "indexing"
+        const val NOTIFICATION_ID = 4712
+        private const val WAKE_LOCK_TAG = "Pinpointer:indexing"
+        /** A wake lock JS stops refreshing (every minute while indexing works) lets go by itself after this. */
+        const val AWAKE_TIMEOUT_MS = 5L * 60 * 1000
+        /** After Pause, JS pauses the queue and ends its task; the service stops by then anyway. */
+        private const val PAUSE_GRACE_MS = 3_000L
+        /** The cyan of the Pinpointer mark (PinMark's front pin), for the small icon. */
+        private const val ACCENT = 0xFF0E97AD.toInt()
+
+        /** The running service, for IndexingForegroundModule. Main thread only. */
+        @Volatile
+        var instance: IndexingForegroundService? = null
+            private set
+
+        /** The last note JS asked for, so a start and every update show it. */
+        @Volatile
+        var note: ForegroundNote = ForegroundNote.FALLBACK
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var wakeLock: PowerManager.WakeLock? = null
+    private var reactContext: ReactContext? = null
+    private var taskId: Int? = null
+    /** In the foreground, with its notification showing. */
+    var inForeground = false
+        private set
+    private var stopped = false
+    /** The newest start, so stopping never cancels a start that came after it. */
+    private var lastStartId = 0
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        instance = this
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
+        if (intent?.action == ACTION_PAUSE) {
+            // The Pause button: JS pauses the queue and ends its task, which stops the service.
+            tellJs("pause")
+            handler.postDelayed({ stopNow() }, PAUSE_GRACE_MS)
+            if (!inForeground) stopNow()
+            return START_NOT_STICKY
+        }
+        // ACTION_START, from JS while the app is on screen: into the foreground first,
+        // since Android stops an app whose service was started this way and doesn't.
+        if (!goForeground()) return START_NOT_STICKY
+        setAwake(true)
+        keepJsRunning()
+        return START_NOT_STICKY
+    }
+
+    /** Shows `note`. True when the service runs in the foreground. */
+    private fun goForeground(): Boolean {
+        if (inForeground) {
+            showNote()
+            return true
+        }
+        return try {
+            val notification = buildNotification(note)
+            val type = ForegroundNote.serviceTypeFor(Build.VERSION.SDK_INT)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, type)
+            } else {
+                startForeground(NOTIFICATION_ID, notification)
+            }
+            inForeground = true
+            stopped = false
+            true
+        } catch (e: Exception) {
+            // Not allowed now (Android 12+ in the background; Android 15 once the day's time is used up).
+            Log.w(TAG, "Android did not let indexing run in the foreground", e)
+            tellJs("refused")
+            stopNow()
+            false
+        }
+    }
+
+    /** Shows the latest note (JS updates it at most every 30 s, and at once when indexing starts or stops waiting). */
+    fun showNote() {
+        if (!inForeground || stopped) return
+        try {
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(NOTIFICATION_ID, buildNotification(note))
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not update the notification", e)
+        }
+    }
+
+    /**
+     * Keeps the CPU on while indexing works (true; JS repeats it every minute),
+     * or lets the phone sleep while indexing waits (false).
+     */
+    fun setAwake(awake: Boolean) {
+        if (awake && !stopped) {
+            val lock = wakeLock
+                ?: (getSystemService(POWER_SERVICE) as PowerManager)
+                    .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG)
+                    .apply { setReferenceCounted(false) }
+                    .also { wakeLock = it }
+            // Not counted: acquiring again just starts the timeout over.
+            lock.acquire(AWAKE_TIMEOUT_MS)
+        } else {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        }
+    }
+
+    /**
+     * Leaves the foreground and stops; onDestroy ends the JS task and lets the
+     * wake lock go. A start JS asked for after this one keeps the service
+     * going, unless `always` (Android's time limit).
+     */
+    fun stopNow(always: Boolean = false) {
+        if (stopped && !always) return
+        stopped = true
+        handler.removeCallbacksAndMessages(null)
+        setAwake(false)
+        if (inForeground) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            inForeground = false
+        }
+        if (always) stopSelf() else stopSelf(lastStartId)
+    }
+
+    /**
+     * Android 15+: the day's 6 hours of background work are used up, and the
+     * service must stop within seconds. The work stops with it: without the
+     * JS task, timers don't fire in the background. It goes on by itself when
+     * the person opens the app (which resets Android's clock) or the
+     * charging-time job runs.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        Log.i(TAG, "Android's daily time for background work is used up: indexing waits for the app or the charger")
+        tellJs("timeout")
+        stopNow(always = true)
+    }
+
+    override fun onDestroy() {
+        stopped = true
+        handler.removeCallbacksAndMessages(null)
+        wakeLock?.let { if (it.isHeld) it.release() }
+        wakeLock = null
+        endJsTask()
+        if (instance === this) instance = null
+        tellJs("stopped")
+        super.onDestroy()
+    }
+
+    // ─── The headless task that keeps JS timers firing ──────────────────────
+
+    private fun keepJsRunning() {
+        if (taskId != null) return
+        val host = (application as ReactApplication).reactHost
+        if (host == null) {
+            Log.w(TAG, "No ReactHost: nothing to keep running")
+            stopNow()
+            return
+        }
+        val current = host.currentReactContext
+        if (current != null) {
+            startTask(current)
+        } else {
+            host.addReactInstanceEventListener(object : ReactInstanceEventListener {
+                override fun onReactContextInitialized(context: ReactContext) {
+                    host.removeReactInstanceEventListener(this)
+                    startTask(context)
+                }
+            })
+            host.start()
+        }
+    }
+
+    private fun startTask(context: ReactContext) {
+        UiThreadUtil.runOnUiThread {
+            if (stopped || taskId != null) return@runOnUiThread
+            try {
+                val tasks = HeadlessJsTaskContext.getInstance(context)
+                tasks.addTaskEventListener(this)
+                reactContext = context
+                // Allowed in the foreground: the person is in the app when it starts.
+                // No time limit: it ends when the queue has no more work.
+                taskId = tasks.startTask(HeadlessJsTaskConfig(TASK_KEY, Arguments.createMap(), 0, true))
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not keep JS running", e)
+                stopNow()
+            }
+        }
+    }
+
+    override fun onHeadlessJsTaskStart(taskId: Int) = Unit
+
+    override fun onHeadlessJsTaskFinish(taskId: Int) {
+        // The queue has no more work (or was paused): done.
+        if (taskId == this.taskId) {
+            this.taskId = null
+            stopNow()
+        }
+    }
+
+    /** Ends the JS task if it still runs, so JS timers stop again with the app in the background. */
+    private fun endJsTask() {
+        val context = reactContext ?: return
+        val id = taskId
+        reactContext = null
+        taskId = null
+        try {
+            val tasks = HeadlessJsTaskContext.getInstance(context)
+            tasks.removeTaskEventListener(this)
+            if (id != null && tasks.isTaskRunning(id)) tasks.finishTask(id)
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not end the JS task", e)
+        }
+    }
+
+    /** "pause", "timeout", "refused" or "stopped", to ForegroundIndexing.ts. */
+    private fun tellJs(type: String) {
+        try {
+            val context = reactContext ?: (application as ReactApplication).reactHost?.currentReactContext ?: return
+            if (!context.hasActiveReactInstance()) return
+            context.emitDeviceEvent(EVENT, Arguments.createMap().apply { putString("type", type) })
+        } catch (e: Exception) {
+            Log.w(TAG, "Could not tell JS: $type", e)
+        }
+    }
+
+    // ─── The notification ───────────────────────────────────────────────────
+
+    private fun buildNotification(n: ForegroundNote): Notification {
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ensureChannel(n.channel)
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this).setPriority(Notification.PRIORITY_LOW)
+        }
+        builder
+            .setSmallIcon(R.drawable.ic_notification)
+            .setColor(ACCENT)
+            .setContentTitle(n.title)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setLocalOnly(true)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .addAction(Notification.Action.Builder(null, n.pause, pauseIntent()).build())
+        if (n.text.isNotBlank()) builder.setContentText(n.text)
+        openAppIntent()?.let { builder.setContentIntent(it) }
+        n.bar()?.let { (max, done, noEnd) -> builder.setProgress(max, done, noEnd) }
+        return builder.build()
+    }
+
+    /** Low importance: in the shade and the status bar, never a sound, a buzz or a pop-up. */
+    private fun ensureChannel(name: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channel = NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW).apply {
+            setShowBadge(false)
+            enableVibration(false)
+            enableLights(false)
+            setSound(null, null)
+        }
+        // An existing channel keeps its settings; only its name follows the app's language.
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+    }
+
+    private fun openAppIntent(): PendingIntent? {
+        val launch = packageManager.getLaunchIntentForPackage(packageName) ?: return null
+        launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        return PendingIntent.getActivity(this, 0, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+    }
+
+    private fun pauseIntent(): PendingIntent = PendingIntent.getService(
+        this,
+        1,
+        Intent(this, IndexingForegroundService::class.java).setAction(ACTION_PAUSE),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+}

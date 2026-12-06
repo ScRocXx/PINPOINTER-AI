@@ -15,6 +15,7 @@ import {
 } from '../../components/ui';
 import { StringKey, useStrings } from '../../i18n';
 import { noteInteraction } from '../../services/InteractionGate';
+import { WAIT_TEXT, type PauseReason } from '../../services/DeviceGate';
 import { Colors, GUTTER, Radius, Space, Tints } from '../../theme';
 import type { CollectionId } from '../../utils/Collections';
 import type { PinnedItem } from '../../utils/PinnedItems';
@@ -38,8 +39,8 @@ export interface PhotoIndexing {
   /** Photos on the phone. null until known. */
   total: number | null;
   lastChecked: number | null;
-  /** Taking a break: the phone is hot, or the battery low and not charging. */
-  waiting?: 'heat' | 'battery' | null;
+  /** Taking a break: the phone is hot, the battery low and not charging, or waiting for the charger (DeviceGate). */
+  waiting?: PauseReason | null;
   /** Photo access was taken away (in Settings, or by Android for an unused app). */
   off?: boolean;
 }
@@ -138,7 +139,7 @@ const HomeStatusArea: React.FC<
           value={status.value}
           actionLabel={t('progress.pause')}
           onAction={onPause}
-          note={photos.waiting ? t(photos.waiting === 'heat' ? 'progress.waitHeat' : 'progress.waitBattery') : undefined}
+          note={photos.waiting ? t(WAIT_TEXT[photos.waiting]) : undefined}
           testID="home-progress"
         />
       );

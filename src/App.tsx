@@ -31,6 +31,8 @@ import { BENCH_BUILD } from './bench/benchFlag';
 import { startBench } from './bench/BenchRunner';
 import { noteInteraction } from './services/InteractionGate';
 import { watchMemoryWarnings } from './services/ModelMemory';
+import { watchForegroundIndexing } from './services/ForegroundIndexing';
+import { IndexingService } from './services/IndexingService';
 
 const Stack = createStackNavigator<StackParamList>();
 const Tabs = createMainTabNavigator<MainTabParamList>();
@@ -81,7 +83,10 @@ const App: React.FC = () => {
         // 3. Free the big models when Android says memory is low (ModelMemory)
         watchMemoryWarnings();
 
-        // 4. Search bench builds only (tools/search-bench): never in a normal build.
+        // 4. Keep indexing going after the person leaves the app, with a quiet notification
+        watchForegroundIndexing();
+
+        // 5. Search bench builds only (tools/search-bench): never in a normal build.
         if (BENCH_BUILD) startBench();
 
         AppLogger.info('App', 'All systems initialized successfully');
@@ -91,9 +96,11 @@ const App: React.FC = () => {
     };
 
     initializeApp();
-    // Return cleanup to securely close SQLite database and prevent memory leaks
+    // Close SQLite when the app's screen goes, unless indexing carries on without it
+    // (ForegroundIndexing): the database stays open for that work.
     return () => {
-      closeDatabase();
+      const { running, queued } = IndexingService.getSnapshot();
+      if (running === null && queued.length === 0) closeDatabase();
     };
   }, []);
 

@@ -22,6 +22,7 @@ try {
 //   ModelMemory       → MobileCLIPModule.unloadVision (PhotoReader is set per test)
 //   DocumentPipeline  → NativePdfModule.getPdfInfo / rasterizePages / cleanupCache
 //   ModelService, useVoiceRecording → SherpaOnnxModule (STT)
+//   ForegroundIndexing, NotificationAccess → IndexingForeground
 //   useDocumentSync, usePinpointer, screens → StorageModule
 const { NativeModules } = require('react-native');
 
@@ -51,6 +52,15 @@ Object.assign(NativeModules, {
     cancel: jest.fn(async () => true),
     isScheduled: jest.fn(async () => true),
     getDeviceState: jest.fn(async () => ({ batteryPct: 80, charging: true, temperatureC: 33, thermalStatus: 0, lowMemory: false, availMemMb: 1200 })),
+  },
+  // ForegroundIndexing, NotificationAccess → IndexingForegroundModule
+  IndexingForeground: {
+    start: jest.fn(async () => true),
+    update: jest.fn(),
+    setAwake: jest.fn(),
+    stop: jest.fn(),
+    notificationsShown: jest.fn(async () => true),
+    openNotificationSettings: jest.fn(async () => true),
   },
   StorageModule: {
     openPDF: jest.fn(),

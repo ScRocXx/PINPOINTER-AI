@@ -21,6 +21,17 @@
     <uses-permission android:name="android.permission.VIBRATE" />
     <!-- Keeps the charging-only indexing job scheduled after a reboot -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Indexing keeps going after the person leaves the app, with a quiet notification
+         (IndexingForegroundService): type mediaProcessing on Android 15+, dataSync on 10-14.
+         Both types need the Play Console foreground service declaration. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <!-- Android 13+: to show that notification. Asked in first run and Settings; the service
+         runs without it (the notification then shows only in the drawer's list of running apps). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keeps reading photos with the screen off, only while indexing works (never while it waits) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Android 11+ requires explicit queries to discover speech recognition service -->
     <queries>
@@ -78,6 +89,12 @@
         <service
             android:name=".IndexingJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="false" />
+        <!-- Indexing that carries on after the person leaves the app, with a quiet
+             notification. Started from the app while it is on screen; stops when the work is done. -->
+        <service
+            android:name=".IndexingForegroundService"
+            android:foregroundServiceType="dataSync|mediaProcessing"
             android:exported="false" />
         <provider
             android:name="androidx.core.content.FileProvider"

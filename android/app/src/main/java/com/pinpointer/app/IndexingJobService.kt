@@ -43,6 +43,12 @@ class IndexingJobService : JobService(), HeadlessJsTaskEventListener {
     private var taskId: Int? = null
 
     override fun onStartJob(jobParams: JobParameters): Boolean {
+        // The person left the app while it was indexing, and the foreground service carries
+        // that on (IndexingForegroundService): it is already doing this job's work.
+        if (IndexingForegroundService.instance?.inForeground == true) {
+            Log.i(TAG, "Indexing already runs in the foreground service, skipping this run")
+            return false
+        }
         params = jobParams
         val host = (application as ReactApplication).reactHost
         if (host == null) {
