@@ -7,15 +7,29 @@ import { AppLogger } from '../utils/AppLogger';
 import { seedFileStateFromIndex } from './fileState';
 import { maskSensitiveData } from '../utils/DataMasking';
 import { SEARCH_TAIL_MARK, visibleContent, withSearchTail } from '../utils/SearchKeys';
+import { chooseDatabase, openConnection, openFirstConnection, type DatabaseMode, type DatabaseTarget } from './encryption';
 
 // ─── Singleton DB ───────────────────────────────────────────────────────────
 
 let _db: ReturnType<typeof open> | null = null;
 
+/**
+ * Which file the connections open, and its key (encryption.ts). Chosen once,
+ * at the first getDb(), which also does the one-time move of an old plain
+ * database into the encrypted one, whoever asks first (the app, the
+ * charging-time job, the bench).
+ */
+let _target: DatabaseTarget | null = null;
+
+const target = (): DatabaseTarget => {
+  if (!_target) _target = chooseDatabase();
+  return _target;
+};
+
 /** Internal accessor for the singleton connection. Opens lazily. */
 export const getDb = (): ReturnType<typeof open> => {
   if (!_db) {
-    _db = open({ name: 'pinpoint.db' });
+    _db = openFirstConnection(target());
   }
   return _db;
 };
@@ -31,9 +45,26 @@ let _readDb: ReturnType<typeof open> | null = null;
 
 export const getReadDb = (): ReturnType<typeof open> => {
   if (!_readDb) {
-    _readDb = open({ name: 'pinpoint.db' });
+    const main = getDb(); // chooses and checks the file first
+    // An in-memory database exists only on its own connection.
+    _readDb = target().mode === 'memory' ? main : openConnection(target());
   }
   return _readDb;
+};
+
+/** encrypted (normal), plain (no key from Android Keystore yet), or memory (nothing saved this start). */
+export const getDatabaseMode = (): DatabaseMode => target().mode;
+
+/**
+ * True when nothing is saved this start (Android Keystore gave no key for the
+ * encrypted database). Indexing then waits for the next start instead of
+ * reading photos into memory.
+ */
+export const isDatabaseTemporary = (): boolean => getDatabaseMode() === 'memory';
+
+/** @internal Test helper: choose the file again at the next getDb(). */
+export const __resetDatabaseTarget = () => {
+  _target = null;
 };
 
 export const closeDatabase = () => {

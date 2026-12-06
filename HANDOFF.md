@@ -36,9 +36,11 @@ Report each as PASS / FAIL / NOT TESTED with what you saw and the logcat lines.
 4. **Typed Hindi** (`बिजली`, `दवाई`). `adb shell input text` cannot type Devanagari; if you find no way, say NOT TESTED.
 5. **Collections on Home** (ID cards, Bills…) and the filter chips in search (All / Photos / Documents).
 6. **Papers.** The 4 PDFs appear with sensible titles; the scanned one is read by OCR; the Hindi one is findable; opening one does not crash.
-7. **Masking.** `adb root`, pull the database (look under `/data/data/com.pinpointer.app/`, file `pinpoint.db`),
-   then `sqlite3 pinpoint.db "select title, content from document_index"`. The fake ID card has Aadhaar
-   `2345 6789 0123`, PAN `ABCDE1234F`, phone `9876543210`: **none of these may appear unmasked**, in content or title.
+7. **Masking.** The fake ID card has Aadhaar `2345 6789 0123`, PAN `ABCDE1234F`, phone `9876543210`:
+   **none of these may appear unmasked**, in content or title. The database is encrypted, so check in the app:
+   search `0123` and open the ID card, tap "Read text" (it shows the stored words). Then `adb root`, pull
+   `/data/data/com.pinpointer.app/databases/pinpoint-encrypted.db`: `sqlite3` on it must say "file is not a
+   database", `strings` on it must show none of the words, and there must be no `pinpoint.db` next to it.
 8. **Scan tab** ("read text from a photo"): pick a photo, see the result. The image may lack a photo picker; report what happens.
 9. **Background job.** `adb shell cmd jobscheduler run -f com.pinpointer.app 4711`; expect `[BackgroundIndexing]` lines, no crash.
 10. **"Allow PDFs" without a Settings screen.** `adb shell pm clear com.pinpointer.app`, launch, walk first run, tap

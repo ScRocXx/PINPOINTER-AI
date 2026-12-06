@@ -1,5 +1,5 @@
 import 'react-native-gesture-handler'; // Must be at the top!
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator, TransitionPresets } from '@react-navigation/stack';
 import { StatusBar, StyleSheet, View } from 'react-native';
@@ -17,12 +17,13 @@ import {
   PdfFoldersScreen,
   FirstRunScreen,
 } from './screens';
-import { setupDatabase, closeDatabase } from './database';
+import { setupDatabase, closeDatabase, isDatabaseMovePending } from './database';
 import { MainTabParamList, StackParamList } from './navigation/types';
 import { createMainTabNavigator } from './navigation/MainTabs';
 import { LanguageProvider } from './i18n';
 import { ToastProvider } from './components/ui';
 import { PhotoAccessBanner } from './components/PhotoAccessBanner';
+import { LockingNote } from './components/LockingNote';
 import { useFirstRunGate } from './hooks/useFirstRun';
 import { useMicButton } from './hooks/useMicButton';
 import { AppLogger } from './utils/AppLogger';
@@ -101,6 +102,11 @@ const App: React.FC = () => {
   // the welcome steps, everyone else goes straight to Home.
   const firstRun = useFirstRunGate();
 
+  // The first start after the update that brought encryption moves the old
+  // database into the encrypted one before anything else can run (a few
+  // seconds): the first frame says so instead of staying blank.
+  const [locking] = useState(isDatabaseMovePending);
+
   return (
     // Every touch anywhere tells indexing to wait a moment (InteractionGate).
     <GestureHandlerRootView style={styles.root} onTouchStart={noteInteraction} onTouchMove={noteInteraction}>
@@ -112,8 +118,12 @@ const App: React.FC = () => {
         {/* The light canvas from the first frame; each screen then sets its own. */}
         <StatusBar barStyle="dark-content" backgroundColor={Colors.canvas} />
         {firstRun === 'checking' ? (
-          // A blank canvas for the few milliseconds the flag takes to read.
-          <View style={styles.checking} testID="first-run-checking" />
+          locking ? (
+            <LockingNote />
+          ) : (
+            // A blank canvas for the few milliseconds the flag takes to read.
+            <View style={styles.checking} testID="first-run-checking" />
+          )
         ) : (
         <NavigationContainer>
           <Stack.Navigator

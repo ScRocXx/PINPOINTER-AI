@@ -5,7 +5,8 @@
  * there in the same change.
  */
 export type { DocumentRecord } from './types';
-export { closeDatabase, setupDatabase } from './connection';
+export { closeDatabase, setupDatabase, isDatabaseTemporary } from './connection';
+export { isMovePending as isDatabaseMovePending } from './encryption';
 export {
   isFileIndexed,
   getDocumentId,
