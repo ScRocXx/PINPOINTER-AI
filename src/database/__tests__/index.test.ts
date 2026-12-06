@@ -20,7 +20,9 @@ import { __resetAll } from '@op-engineering/op-sqlite';
 // getImagesMissingEmbeddings (embedding backfill), removeDocument /
 // listIndexedFiles (dropping deleted files) and the per-file indexing state
 // functions (fileState.ts, including getReadyCounts for first-run progress),
-// plus Home's read-only collection queries (collections.ts), alphabetically sorted.
+// plus Home's read-only collection queries (collections.ts) and indexing's own
+// state (indexingState.ts: the photo check's place, crash notes, run log),
+// alphabetically sorted.
 // (DocumentRecord is a type-only export and does not appear at runtime.)
 const EXPECTED_EXPORTS = [
   'beginTransaction',
@@ -53,7 +55,12 @@ const EXPECTED_EXPORTS = [
   'markEmbedDone',
   'markOcrDone',
   'markStageFailed',
+  'markStageDied',
   'noteFileSeen',
+  'readIndexingState',
+  'writeIndexingState',
+  'readIndexingJson',
+  'writeIndexingJson',
   'removeDocument',
   'rollbackTransaction',
   'searchDocuments',

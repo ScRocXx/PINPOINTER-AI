@@ -19,6 +19,11 @@
  * watches it and starts a foreground service with a quiet notification while
  * it has work. With the app closed, the charging-time job
  * (BackgroundIndexingTask) runs it too.
+ *
+ * Before its first job in a start of the app, it looks at what the last
+ * process left behind (IndexingRecovery: a file that crashed it, a run cut
+ * short). From getting work to running out of it is one run (RunLog), with a
+ * small "still working" record every minute.
  */
 import {
     backfillEmbeddings,
@@ -31,6 +36,8 @@ import { pruneMissingFiles } from '../utils/MissingFiles';
 import { markChecked } from '../utils/LastChecked';
 import { rekeySearchTails } from '../utils/SearchRekey';
 import { AppLogger } from '../utils/AppLogger';
+import { recoverFromLastRun } from './IndexingRecovery';
+import { beginRun, endRun, noteJob } from './RunLog';
 
 export type JobKind = 'gallery-quick' | 'gallery-quick-background' | 'gallery-deep' | 'documents' | 'backfill' | 'prune' | 'rekey';
 
@@ -79,6 +86,8 @@ class IndexingServiceImpl {
     private generation = 0;
     /** Bumped by pauseAll(), so a background job that made way doesn't come back after it. */
     private pauses = 0;
+    /** A pause stopped work during this run (RunLog: 'paused' rather than 'finished'). */
+    private pausedThisRun = false;
 
     // ─── public API ─────────────────────────────────────────────────────────
 
@@ -165,6 +174,7 @@ class IndexingServiceImpl {
             this.current.cancel.current = true;
         }
         this.dropQueued((job) => isBackground(job.kind));
+        this.pausedThisRun = true;
         this.notify();
     }
 
@@ -174,6 +184,7 @@ class IndexingServiceImpl {
             this.current.cancel.current = true;
         }
         this.dropQueued((job) => isBackground(job.kind));
+        this.pausedThisRun = true;
         this.notify();
     }
 
@@ -187,6 +198,7 @@ class IndexingServiceImpl {
         this.pauses++;
         if (this.current) this.current.cancel.current = true;
         this.dropQueued(() => true);
+        this.pausedThisRun = true;
         this.notify();
     }
 
@@ -230,6 +242,7 @@ class IndexingServiceImpl {
         this.generation++;
         this.listeners.clear();
         this.progress = { galleryProcessed: 0, docsProcessed: 0, docsTotal: 0 };
+        endRun('stopped');
     }
 
     // ─── internals ──────────────────────────────────────────────────────────
@@ -274,9 +287,21 @@ class IndexingServiceImpl {
         if (this.pumping) return;
         this.pumping = true;
         const generation = this.generation;
+        let running = false;
         try {
+            // What the last process left behind, before this one notes any file
+            // (only waits when there is something to look at).
+            const recovering = recoverFromLastRun();
+            if (recovering) await recovering;
             let job: Job | undefined;
             while (generation === this.generation && (job = this.queue.shift())) {
+                if (!running) {
+                    running = true;
+                    this.pausedThisRun = false;
+                    beginRun(job.kind);
+                } else {
+                    noteJob(job.kind);
+                }
                 this.current = job;
                 this.notify();
                 try {
@@ -289,7 +314,11 @@ class IndexingServiceImpl {
                 }
             }
         } finally {
-            if (generation === this.generation) this.pumping = false;
+            // After a reset() (tests) the run was ended there, and a new runner may have begun its own.
+            if (generation === this.generation) {
+                if (running) endRun(this.pausedThisRun ? 'paused' : 'finished');
+                this.pumping = false;
+            }
         }
     }
 

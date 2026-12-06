@@ -13,6 +13,7 @@ import {
   markEmbedDone,
   markOcrDone,
   markStageFailed,
+  markStageDied,
   noteFileSeen,
   pendingWork,
   setFingerprint,
@@ -187,6 +188,60 @@ describe('retries and model upgrades', () => {
       embed_model: null, attempts: 1, last_error: 'x',
     };
     expect(pendingWork(base)).toEqual({ ocr: true, embed: false });
+  });
+});
+
+describe('markStageDied (the app stopped during a file)', () => {
+  test('a file that crashes the app twice is left alone until it changes', () => {
+    noteFileSeen(URI, 'IMAGE', 100);
+
+    expect(markStageDied(URI, 'ocr', 2, 'crash-native')).toBe(true);
+    expect(getFileState(URI)).toMatchObject({ ocr_status: 'failed', attempts: 2, last_error: 'crash-native' });
+    expect(noteFileSeen(URI, 'IMAGE', 100).ocr).toBe(true); // once may be bad luck: read again
+
+    markStageDied(URI, 'ocr', 2, 'crash-native');
+    expect(noteFileSeen(URI, 'IMAGE', 100)).toEqual({ ocr: false, embed: false });
+    expect(noteFileSeen(URI, 'IMAGE', 101).ocr).toBe(true); // changed on disk: a fresh start
+  });
+
+  test('a crash and then a failure is enough too', () => {
+    noteFileSeen(URI, 'IMAGE', 100);
+    markStageDied(URI, 'ocr', 2, 'crash');
+    markStageFailed(URI, 'ocr', 'Could not read the image');
+    expect(noteFileSeen(URI, 'IMAGE', 100).ocr).toBe(false);
+  });
+
+  test('a stop that may not be the file\'s fault counts once, like a failure', () => {
+    noteFileSeen(URI, 'IMAGE', 100);
+    markStageDied(URI, 'ocr', 1, 'low-memory');
+    markStageDied(URI, 'ocr', 1, 'low-memory');
+    expect(noteFileSeen(URI, 'IMAGE', 100).ocr).toBe(true);
+    markStageDied(URI, 'ocr', 1, 'low-memory');
+    expect(noteFileSeen(URI, 'IMAGE', 100).ocr).toBe(false);
+  });
+
+  test('the vector stage is marked on its own; the words stay done', () => {
+    noteFileSeen(URI, 'IMAGE');
+    markOcrDone(URI);
+    markStageDied(URI, 'embed', 2, 'crash-native');
+    expect(getFileState(URI)).toMatchObject({ ocr_status: 'done', embed_status: 'failed', attempts: 2 });
+    expect(noteFileSeen(URI, 'IMAGE')).toEqual({ ocr: false, embed: true });
+  });
+
+  test('a file the table no longer knows, or a stage already done, is left as it is', () => {
+    expect(markStageDied(URI, 'ocr', 2, 'crash')).toBe(false);
+    expect(getFileState(URI)).toBeNull();
+
+    noteFileSeen(URI, 'IMAGE');
+    markOcrDone(URI);
+    expect(markStageDied(URI, 'ocr', 2, 'crash')).toBe(false);
+    expect(getFileState(URI)).toMatchObject({ ocr_status: 'done', attempts: 0 });
+  });
+
+  test('a PDF keeps its kind', () => {
+    noteFileSeen('file:///docs/a.pdf', 'DOCUMENT', 5);
+    markStageDied('file:///docs/a.pdf', 'ocr', 1, 'unknown');
+    expect(getFileState('file:///docs/a.pdf')).toMatchObject({ kind: 'DOCUMENT', ocr_status: 'failed', embed_status: 'skipped' });
   });
 });
 

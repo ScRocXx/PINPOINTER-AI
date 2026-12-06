@@ -253,6 +253,34 @@ export const markStageFailed = (uri: string, stage: Stage, error: unknown, kind:
     kind,
   );
 
+/**
+ * The app stopped while this stage of the file was being worked on: a reader
+ * or the image encoder had it, and the app never came back from it (found by
+ * IndexingRecovery at the next start). `weight` is how many failed attempts
+ * that counts for: 2 for a crash, so a file that crashes the app twice (or
+ * crashes it once and then fails once) is left alone until it changes; 1 for
+ * a stop that may not be the file's fault (low memory, no record from
+ * Android), like any failure. A file the table no longer knows, or whose
+ * stage is done after all, is left as it is. True when the file was marked.
+ */
+export const markStageDied = (uri: string, stage: Stage, weight: 1 | 2, why: string): boolean => {
+  try {
+    const current = getFileState(uri);
+    if (!current) return false;
+    if ((stage === 'ocr' ? current.ocr_status : current.embed_status) === 'done') return false;
+    write({
+      ...current,
+      ...(stage === 'ocr' ? { ocr_status: 'failed' as const } : { embed_status: 'failed' as const }),
+      attempts: current.attempts + weight,
+      last_error: errorText(why),
+    });
+    return true;
+  } catch (e) {
+    AppLogger.warn('DB', 'markStageDied failed:', e);
+    return false;
+  }
+};
+
 /** How many photos and papers have been looked at (read, or given up on). */
 export interface ReadyCounts {
   photos: number;

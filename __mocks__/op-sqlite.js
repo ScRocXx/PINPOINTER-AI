@@ -7,6 +7,8 @@
  *     is done by the app's DELETE-before-INSERT pattern)
  *   - vec_index table (embedding storage)
  *   - files table (per-file indexing state, checked-file counts) and PRAGMA user_version
+ *   - indexing_state table (key → value: the photo check's cursor, the file
+ *     being read, the run log)
  *   - FTS5 MATCH queries → case-insensitive substring matching over
  *     content + title (AND/OR term logic honored)
  *   - LIKE fallback queries → evaluates the generated WHERE clause
@@ -62,6 +64,7 @@ class MockDB {
     this.documents = [];
     this.vectors = [];
     this.files = new Map();
+    this.state = new Map();
     this.userVersion = 0;
     this._autoId = 1;
     this._lastInsertId = null;
@@ -84,6 +87,7 @@ class MockDB {
     this.documents = [];
     this.vectors = [];
     this.files = new Map();
+    this.state = new Map();
     this.userVersion = 0;
     this._autoId = 1;
     this._lastInsertId = null;
@@ -96,6 +100,7 @@ class MockDB {
       documents: this.documents.map((r) => ({ ...r })),
       vectors: this.vectors.map((r) => ({ ...r })),
       files: new Map([...this.files].map(([k, v]) => [k, { ...v }])),
+      state: new Map(this.state),
       userVersion: this.userVersion,
       autoId: this._autoId,
       lastInsertId: this._lastInsertId,
@@ -106,6 +111,7 @@ class MockDB {
     this.documents = s.documents;
     this.vectors = s.vectors;
     this.files = s.files;
+    this.state = s.state;
     this.userVersion = s.userVersion;
     this._autoId = s.autoId;
     this._lastInsertId = s.lastInsertId;
@@ -179,6 +185,20 @@ class MockDB {
       });
       this.documents.push(row);
       this._lastInsertId = row.id;
+      return { rows: [] };
+    }
+
+    // indexing_state table: one value per key
+    if (/^INSERT OR REPLACE INTO indexing_state \(key, value, updated_at\) VALUES/i.test(q)) {
+      this.state.set(params[0], { value: params[1], updated_at: params[2] });
+      return { rows: [] };
+    }
+    if (/^SELECT value FROM indexing_state WHERE key = \?/i.test(q)) {
+      const hit = this.state.get(params[0]);
+      return { rows: hit ? [{ value: hit.value }] : [] };
+    }
+    if (/^DELETE FROM indexing_state WHERE key = \?/i.test(q)) {
+      this.state.delete(params[0]);
       return { rows: [] };
     }
 

@@ -46,6 +46,11 @@ import {
   indexDocument,
   getFileState,
   markEmbedDone,
+  markOcrDone,
+  noteFileSeen,
+  readIndexingJson,
+  readIndexingState,
+  writeIndexingState,
 } from '../../database';
 import { CURRENT_EMBED_MODEL, MAX_ATTEMPTS } from '../../database/fileState';
 import { getDocumentByPath, getDocumentId } from '../../database/documents';
@@ -64,14 +69,18 @@ jest.mock('../VisionPipeline', () => {
       uris: string[],
       onRead: (uri: string, result: unknown) => void,
       turn: () => Promise<boolean> = async () => true,
+      onReading?: (uri: string | null) => void,
     ) => {
       for (const uri of uris) {
         if (!(await turn())) return;
         let result: unknown;
+        onReading?.(uri);
         try {
           result = await analyze(uri);
         } catch (e) {
           result = e instanceof Error ? e : new Error(String(e));
+        } finally {
+          onReading?.(null);
         }
         onRead(uri, result);
       }
@@ -684,12 +693,55 @@ describe('performFullGallerySync', () => {
   });
 
   test('clears any stale cursor after a successful run', async () => {
-    await AsyncStorage.setItem('gallery_sync_cursor', 'cursor_stale');
+    writeIndexingState('gallery_cursor', 'cursor_stale');
     mockGallery(3);
 
     await runFullSync(jest.fn());
 
     expect(await loadSavedCursor()).toBeUndefined();
+  });
+
+  test('keeps its place in the database, next to the files it describes', async () => {
+    mockGallery(20);
+    const cancelRef = { current: false };
+
+    await runFullSync(jest.fn((count: number) => { if (count >= 15) cancelRef.current = true; }), cancelRef);
+
+    expect(readIndexingState('gallery_cursor')).toBe('cursor_10');
+    expect(await AsyncStorage.getItem('gallery_sync_cursor')).toBeNull();
+  });
+
+  test('notes the photo a reader has, and clears the note once the read is back', async () => {
+    const notes: unknown[] = [];
+    analyzeImageMock.mockImplementation(async (uri: string) => {
+      notes.push(readIndexingJson('working_on'));
+      if (uri === uriFor(1)) throw new Error('unreadable');
+      return visionResult(uri);
+    });
+    mockGallery(2);
+
+    await runFullSync(jest.fn());
+
+    expect(notes).toEqual([
+      expect.objectContaining({ uri: uriFor(0), kind: 'IMAGE', stage: 'ocr', pid: 4242 }),
+      expect.objectContaining({ uri: uriFor(1), kind: 'IMAGE', stage: 'ocr' }),
+    ]);
+    // Cleared after a failed read too: only a call that never comes back leaves it.
+    expect(readIndexingState('working_on')).toBeNull();
+  });
+
+  test('notes the photo while its vector is made', async () => {
+    let note: unknown = null;
+    encodeImageMock.mockImplementation(async () => {
+      note = readIndexingJson('working_on');
+      return new Float32Array(512);
+    });
+    mockGallery(1);
+
+    await runFullSync(jest.fn());
+
+    expect(note).toEqual(expect.objectContaining({ uri: uriFor(0), kind: 'IMAGE', stage: 'embed' }));
+    expect(readIndexingState('working_on')).toBeNull();
   });
 
   test('makes each photo\'s vector after reading it', async () => {
@@ -733,10 +785,38 @@ describe('cursor helpers', () => {
   });
 
   test('clearSyncCursor removes a saved cursor', async () => {
-    await AsyncStorage.setItem('gallery_sync_cursor', 'cursor_42');
+    writeIndexingState('gallery_cursor', 'cursor_42');
     await expect(loadSavedCursor()).resolves.toBe('cursor_42');
 
     await clearSyncCursor();
+
+    await expect(loadSavedCursor()).resolves.toBeUndefined();
+  });
+
+  test('takes over the place saved before the update once, next to photos already read', async () => {
+    noteFileSeen(uriFor(0), 'IMAGE', 1);
+    markOcrDone(uriFor(0));
+    await AsyncStorage.setItem('gallery_sync_cursor', 'cursor_40');
+
+    await expect(loadSavedCursor()).resolves.toBe('cursor_40');
+
+    expect(readIndexingState('gallery_cursor')).toBe('cursor_40');
+    expect(await AsyncStorage.getItem('gallery_sync_cursor')).toBeNull();
+  });
+
+  test('a database with no photo read yet starts from the top instead of the old place', async () => {
+    await AsyncStorage.setItem('gallery_sync_cursor', 'cursor_40');
+
+    await expect(loadSavedCursor()).resolves.toBeUndefined();
+
+    expect(readIndexingState('gallery_cursor')).toBeNull();
+    expect(await AsyncStorage.getItem('gallery_sync_cursor')).toBeNull();
+  });
+
+  test('clearing the index forgets the place too', async () => {
+    writeIndexingState('gallery_cursor', 'cursor_42');
+
+    clearIndex();
 
     await expect(loadSavedCursor()).resolves.toBeUndefined();
   });

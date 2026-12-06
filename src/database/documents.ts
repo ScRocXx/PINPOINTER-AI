@@ -5,6 +5,7 @@ import { maskSensitiveData } from '../utils/DataMasking';
 import { visibleContent, withSearchTail } from '../utils/SearchKeys';
 import { AppLogger } from '../utils/AppLogger';
 import { getDb, isFtsAvailable, isVecAvailable } from './connection';
+import { writeIndexingState } from './indexingState';
 import type { DocumentRecord } from './types';
 
 /** A raw row as returned by op-sqlite query results. */
@@ -212,8 +213,10 @@ export const clearIndex = () => {
     if (isVecAvailable()) {
       try { db.executeSync('DELETE FROM vec_index'); } catch { }
     }
-    // Forget per-file progress too, so the next sync redoes every file.
+    // Forget per-file progress too, so the next sync redoes every file,
+    // and where the full photo check stopped, so it starts from the top.
     try { db.executeSync('DELETE FROM files'); } catch { }
+    writeIndexingState('gallery_cursor', null);
     AppLogger.info('DB', 'Index cleared');
   } catch (e) {
     AppLogger.error('DB', 'Clear Failed:', e);

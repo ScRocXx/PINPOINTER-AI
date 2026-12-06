@@ -41,6 +41,7 @@ import { AppLogger } from '../utils/AppLogger';
 import { getGalleryTotalCount } from '../utils/GallerySync';
 import { WAIT_TEXT, devicePauseReason, refreshDeviceState, subscribeDevicePause, type PauseReason } from './DeviceGate';
 import { IndexingService, type IndexingSnapshot, type JobKind } from './IndexingService';
+import { noteTimeout } from './RunLog';
 
 /** Must match IndexingForegroundService.TASK_KEY (and index.js registers it). */
 export const KEEP_TASK_KEY = 'PinpointerKeepIndexing';
@@ -417,6 +418,7 @@ const onEvent = (event?: { type?: string }) => {
       break;
     case 'timeout':
       AppLogger.info('ForegroundIndexing', "Android's daily time in the background is used up");
+      noteTimeout(); // the run log says why the work stopped there
       state.quietUntil = Number.POSITIVE_INFINITY;
       serviceStopped();
       break;

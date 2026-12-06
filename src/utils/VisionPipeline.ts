@@ -286,6 +286,9 @@ const needsDevanagari = (p: RoundPhoto): boolean =>
  * Error when it could not be read at all. A failed Devanagari or label read
  * keeps what the photo already has. `waitForTurn()` is awaited before every
  * read; false stops the round, and the photos not yet finished get no call.
+ * `onReading(uri)` is called right before each native read of a photo and
+ * `onReading(null)` right after it, even when it fails, so a crash inside one
+ * can be traced to the photo (IndexingRecovery).
  * Without the native PhotoReader (tests, the browser preview) the photos are
  * read one by one with `analyzeImage`.
  */
@@ -293,14 +296,24 @@ export const readRound = async (
     uris: readonly string[],
     onRead: (uri: string, result: VisionResult | Error) => void | Promise<void>,
     waitForTurn: () => Promise<boolean> = async () => true,
+    onReading?: (uri: string | null) => void,
 ): Promise<void> => {
+    /** One native call on `uri`, with the photo noted around it. */
+    const reading = async <T>(uri: string, read: () => Promise<T>): Promise<T> => {
+        onReading?.(uri);
+        try {
+            return await read();
+        } finally {
+            onReading?.(null);
+        }
+    };
     const reader = photoReader();
     if (!reader) {
         for (const uri of uris) {
             if (!(await waitForTurn())) return;
             let result: VisionResult | Error;
             try {
-                result = await analyzeImage(uri);
+                result = await reading(uri, () => analyzeImage(uri));
             } catch (e) {
                 result = asError(e);
             }
@@ -326,7 +339,7 @@ export const readRound = async (
         if (!(await waitForTurn())) return;
         await claimModels('latin');
         try {
-            const read = await reader.readText(p.uri, { scripts: ['latin'] });
+            const read = await reading(p.uri, () => reader.readText(p.uri, { scripts: ['latin'] }));
             p.latin = scriptRead(read, 'latin')?.text?.trim() ?? '';
         } catch (e) {
             await finish(p, asError(e)); // can't be read at all: the caller notes the failure
@@ -345,7 +358,7 @@ export const readRound = async (
         await claimModels('devanagari');
         let deva: ScriptRead | undefined;
         try {
-            deva = scriptRead(await reader.readText(p.uri, { scripts: ['devanagari'] }), 'devanagari');
+            deva = scriptRead(await reading(p.uri, () => reader.readText(p.uri, { scripts: ['devanagari'] })), 'devanagari');
         } catch (e) {
             AppLogger.warn('VisionPipeline', 'Reading Hindi failed: keeping the English words', e);
         }
@@ -361,7 +374,7 @@ export const readRound = async (
         await claimModels('labels');
         let labels: string[] = [];
         try {
-            const read = await reader.readText(p.uri, { scripts: [], labelBelowChars: 1, maxSide: LABEL_SIDE });
+            const read = await reading(p.uri, () => reader.readText(p.uri, { scripts: [], labelBelowChars: 1, maxSide: LABEL_SIDE }));
             labels = (read.labels ?? []).map(l => l.text).filter(Boolean);
         } catch (e) {
             AppLogger.warn('VisionPipeline', 'Labelling the photo failed', e);

@@ -681,4 +681,27 @@ describe('readRound — a round of photos, one model at a time', () => {
         expect(reported.map(([uri]) => uri)).toEqual(['x', 'y']);
         expect((resultFor('x') as VisionResult).raw_text).toBe('Bill text here');
     });
+
+    it('says which photo each native read is on, and when it is back, failed reads too', async () => {
+        photos = {
+            a: { latin: 'Electricity bill amount 1240', deva: 'बिजली बिल' },
+            b: { fails: 'latin' },
+        };
+        const events: Array<string | null> = [];
+        readText.mockImplementation(async (uri: string, options: Options) => {
+            events.push(`read ${passOf(options)}:${uri}`);
+            const photo = photos[uri] ?? {};
+            if (photo.fails === passOf(options)) throw new Error('unreadable');
+            const script = options.scripts[0];
+            return { results: [{ script, text: script === 'latin' ? photo.latin ?? '' : photo.deva ?? '' }] };
+        });
+
+        await readRound(['a', 'b'], onRead, undefined, uri => events.push(uri));
+
+        expect(events).toEqual([
+            'a', 'read latin:a', null,
+            'b', 'read latin:b', null,
+            'a', 'read devanagari:a', null,
+        ]);
+    });
 });

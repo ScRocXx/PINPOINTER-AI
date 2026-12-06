@@ -52,6 +52,9 @@ Object.assign(NativeModules, {
     cancel: jest.fn(async () => true),
     isScheduled: jest.fn(async () => true),
     getDeviceState: jest.fn(async () => ({ batteryPct: 80, charging: true, temperatureC: 33, thermalStatus: 0, lowMemory: false, availMemMb: 1200 })),
+    // IndexingRecovery, RunLog → ProcessExit
+    processId: jest.fn(() => 4242),
+    howProcessEnded: jest.fn(async () => ({ bootedAt: 0, reason: null, at: null, status: null, importance: null, description: null })),
   },
   // ForegroundIndexing, NotificationAccess → IndexingForegroundModule
   IndexingForeground: {

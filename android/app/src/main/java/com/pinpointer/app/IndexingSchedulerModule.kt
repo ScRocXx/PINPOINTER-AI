@@ -12,6 +12,8 @@ import android.content.res.Configuration
 import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.Build
+import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.Promise
@@ -24,9 +26,10 @@ import com.facebook.react.bridge.ReactMethod
  * phone is charging and the battery and storage aren't low, so a first sync
  * of thousands of photos never drains a weak battery.
  *
- * Also the phone's state for DeviceGate (battery, heat, memory), and
- * Android's memory warnings for ModelMemory: on a real one (MemoryWarning) it
- * tells JS, which frees the big models and lets indexing wait a little.
+ * Also the phone's state for DeviceGate (battery, heat, memory), Android's
+ * memory warnings for ModelMemory (on a real one, MemoryWarning, it tells JS,
+ * which frees the big models and lets indexing wait a little), and how an
+ * earlier process of the app ended, for IndexingRecovery.
  */
 class IndexingSchedulerModule(reactContext: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactContext) {
@@ -151,6 +154,48 @@ class IndexingSchedulerModule(reactContext: ReactApplicationContext) :
             promise.resolve(state)
         } catch (e: Exception) {
             promise.reject("DEVICE_STATE", e.message, e)
+        }
+    }
+
+    /** This process's id. Indexing notes it, so a later start can ask how this process ended (howProcessEnded). */
+    @ReactMethod(isBlockingSynchronousMethod = true)
+    fun processId(): Double = Process.myPid().toDouble()
+
+    /**
+     * How the app's process `pid` ended, from Android's own record (Android
+     * 11+, ApplicationExitInfo): `reason` (ExitReasons), `at` (ms), `status`
+     * (exit code or signal), `importance` (foreground, foreground service,
+     * cached... at the time) and `description`; all null when there is no
+     * record (Android 10 or older, a process still running, a phone that
+     * restarted). Always `bootedAt`, when the phone last started (ms), so a
+     * process the restart took can be told apart. A pid can be reused: the
+     * newest record for it comes back, and the caller checks its time.
+     */
+    @ReactMethod
+    fun howProcessEnded(pid: Double, promise: Promise) {
+        try {
+            val result = Arguments.createMap()
+            result.putDouble("bootedAt", (System.currentTimeMillis() - SystemClock.elapsedRealtime()).toDouble())
+            result.putNull("reason")
+            result.putNull("at")
+            result.putNull("status")
+            result.putNull("importance")
+            result.putNull("description")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && pid > 0) {
+                val activities = reactApplicationContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+                // null: this app's own records; newest first.
+                val record = activities.getHistoricalProcessExitReasons(null, pid.toInt(), 1).firstOrNull()
+                if (record != null) {
+                    result.putString("reason", ExitReasons.nameOf(record.reason))
+                    result.putDouble("at", record.timestamp.toDouble())
+                    result.putInt("status", record.status)
+                    result.putInt("importance", record.importance)
+                    result.putString("description", record.description)
+                }
+            }
+            promise.resolve(result)
+        } catch (e: Exception) {
+            promise.reject("EXIT_INFO", e.message, e)
         }
     }
 }
