@@ -463,8 +463,8 @@ describe('PinpointerScreen — search results', () => {
     await press(screen.getAllByTestId('result-item')[0]);
     await waitFor(() => expect(screen.getByTestId('search-photo-viewer')).toBeTruthy());
     expect(addRecentPhoto).toHaveBeenCalledWith('file:///photos/cat.jpg');
-    // The words Pinpointer read in the photo, with what was searched marked.
-    expect(screen.getByText('Text in this photo')).toBeTruthy();
+    // Photo first: the bar says what the search matched; the words are a swipe away.
+    expect(screen.getByTestId('search-photo-viewer-summary')).toHaveTextContent('Matched “cat” · 5 words');
 
     await press(screen.getByTestId('search-photo-viewer-close'));
     await waitFor(() => expect(screen.queryByTestId('search-photo-viewer')).toBeNull());
@@ -479,7 +479,7 @@ describe('PinpointerScreen — search results', () => {
       imgResult(),
     ];
     await r.rerender(<PinpointerScreen />);
-    const photos = screen.getAllByTestId('search-photo-viewer-photo');
+    const photos = screen.getAllByTestId('search-photo-viewer-photo-image');
     expect(photos).toHaveLength(1);
     expect(photos[0].props.source).toEqual({ uri: 'file:///photos/cat.jpg' });
   });
@@ -677,7 +677,7 @@ describe('PinpointerScreen — Important and recent photos', () => {
     await renderScreen();
     await press(screen.getByLabelText('PAN card, Starred'));
     await waitFor(() => expect(screen.getByTestId('search-photo-viewer')).toBeTruthy());
-    expect(screen.getByTestId('search-photo-viewer-photo').props.source).toEqual({ uri: 'file:///photos/pan.jpg' });
+    expect(screen.getByTestId('search-photo-viewer-photo-image').props.source).toEqual({ uri: 'file:///photos/pan.jpg' });
     expect(addRecentPhoto).toHaveBeenCalledWith('file:///photos/pan.jpg');
   });
 
@@ -705,7 +705,7 @@ describe('PinpointerScreen — Important and recent photos', () => {
     expect(screen.getByText('Recently opened')).toBeTruthy();
     await press(screen.getByLabelText('Photo, 2 of 2'));
     await waitFor(() => expect(screen.getByTestId('search-photo-viewer')).toBeTruthy());
-    expect(screen.getByTestId('search-photo-viewer-photo').props.source).toEqual({ uri: 'file:///photos/b.jpg' });
+    expect(screen.getByTestId('search-photo-viewer-photo-image').props.source).toEqual({ uri: 'file:///photos/b.jpg' });
   });
 });
 

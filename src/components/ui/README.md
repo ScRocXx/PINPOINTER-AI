@@ -65,7 +65,7 @@ Cyan (`Colors.found`) marks matches, marigold (`Colors.important`) marks
 | `Thumbnail` | Photo that fades in over a placeholder; small decode for low-RAM phones; icon fallback. |
 | `Reveal` | Staggered rise for lists (40ms steps, first 8 only). `playKey` replays it. |
 | `Segmented` | 2-3 choices (English / हिन्दी, All / Photos / Papers). |
-| `Sheet` / `SheetAction` | Bottom sheet with big action rows (the viewer's Share, Copy text, Important). |
+| `Sheet` / `SheetAction` | Bottom sheet with big action rows (Papers' "Add PDFs", removing a folder). |
 | `ToastProvider` / `useToast` | One short confirmation above the tab bar, read aloud by TalkBack. |
 | `TabBar` | The bottom bar (wired by `src/navigation/MainTabs.tsx`). |
 | `Screen` | Frame of every screen: `tone` canvas / surface / night. |

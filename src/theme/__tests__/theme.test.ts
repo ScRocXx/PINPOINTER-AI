@@ -17,6 +17,13 @@ const contrast = (a: string, b: string): number => {
   return (hi + 0.05) / (lo + 0.05);
 };
 
+/** An `rgba(r,g,b,a)` colour laid over an opaque #RRGGBB one, as #RRGGBB. */
+const over = (rgba: string, base: string): string => {
+  const [r, g, b, a] = (rgba.match(/[\d.]+/g) ?? []).map(Number);
+  const mix = (top: number, i: number) => Math.round(top * a + parseInt(base.slice(i, i + 2), 16) * (1 - a));
+  return `#${[mix(r, 1), mix(g, 3), mix(b, 5)].map(v => v.toString(16).padStart(2, '0')).join('')}`;
+};
+
 describe('colours', () => {
   const textPairs: Array<[string, string, string]> = [
     ['text on surface', Colors.text, Colors.surface],
@@ -51,6 +58,17 @@ describe('colours', () => {
 
   it.each(Object.entries(Tints))('tile tint %s passes 4.5:1', (_name, tint) => {
     expect(contrast(tint.ink, tint.bg)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it("the photo viewer's header words read over a white photo", () => {
+    const shaded = over(Colors.nightShade, '#FFFFFF');
+    expect(contrast(Colors.onNight, shaded)).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(Colors.onNightMuted, shaded)).toBeGreaterThanOrEqual(4.5);
+  });
+
+  it('the header shade fades to the same colour, clear', () => {
+    expect(Colors.nightClear.replace(/,\s*[\d.]+\)$/, ')')).toBe(Colors.nightShade.replace(/,\s*[\d.]+\)$/, ')'));
+    expect(Colors.nightClear).toMatch(/,\s*0\)$/);
   });
 
   it('field borders are visible (3:1 on white)', () => {
