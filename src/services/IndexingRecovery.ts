@@ -102,7 +102,8 @@ const when = (ms: number) => new Date(ms).toISOString();
 export const describeRun = (r: RunRecord): string =>
     `Indexing run ${when(r.started)} to ${when(r.ended)} ended: ${r.how}${r.reason ? ` (${r.reason})` : ''}; ` +
     `${r.photos} photos and ${r.papers} papers read; last job ${r.job ?? 'none'}, last beat ${when(r.lastBeat)}` +
-    `${r.appOpen ? ', app open' : ', app closed'}${r.timedOut ? ", Android's daily limit reached" : ''}`;
+    `${r.appOpen ? ', app open' : ', app closed'}${r.timedOut ? ", Android's daily limit reached" : ''}` +
+    `${r.importance !== undefined ? `; importance ${r.importance}` : ''}${r.description ? `; Android: "${r.description}"` : ''}`;
 
 const recover = async (note: WorkingOn | null, run: OpenRun | null): Promise<void> => {
     // Both were left by the last process that indexed: each start recovers before its first job.
@@ -121,7 +122,9 @@ const recover = async (note: WorkingOn | null, run: OpenRun | null): Promise<voi
         }
     }
     if (run) {
-        const record = closeLeftOpenRun(verdict.how, verdict.reason, verdict.at);
+        // What Android said about the process, only when its record is about that process.
+        const said = verdict.reason && end ? { importance: end.importance, description: end.description } : null;
+        const record = closeLeftOpenRun(verdict.how, verdict.reason, verdict.at, said);
         if (record) AppLogger.info('IndexingRecovery', describeRun(record));
     }
 };

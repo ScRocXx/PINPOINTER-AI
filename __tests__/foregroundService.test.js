@@ -113,9 +113,15 @@ test('opening the app lifts a pause, and a tap on the note starts the work again
 
 test('JS uses the module methods Kotlin has', () => {
   const module = read(`${KOTLIN}IndexingForegroundModule.kt`);
-  for (const method of ['start', 'update', 'setAwake', 'stop', 'setTexts', 'setWorkLeft', 'offerKeepReading']) {
+  for (const method of [
+    'start', 'update', 'setAwake', 'stop', 'setTexts', 'setWorkLeft', 'offerKeepReading',
+    'notificationsShown', 'openNotificationSettings', 'batteryUnrestricted', 'openBatteryList',
+  ]) {
     expect(module).toMatch(new RegExp(`@ReactMethod\\s+fun ${method}\\(`));
   }
+  const guide = read('src/utils/KeepWorkingGuide.ts');
+  expect(guide).toMatch(/native\(\)\?\.batteryUnrestricted\?\.\(\)/);
+  expect(guide).toMatch(/native\(\)\?\.openBatteryList\?\.\(\)/);
   expect(controller).toMatch(/native\(\)\?\.setTexts\(/);
   const task = read('src/services/BackgroundIndexingTask.ts');
   expect(task).toMatch(/module\.setWorkLeft\?\.\(false\)/);
@@ -123,6 +129,13 @@ test('JS uses the module methods Kotlin has', () => {
   expect(controller).toMatch(/tellWorkLeft\(true\)/);
   expect(controller).toMatch(/tellWorkLeft\(false\)/);
   expect(task).toMatch(/module\.offerKeepReading\?\.\(\)/);
+});
+
+test("the person turns battery saving off in Android's own list: Pinpointer never asks for it (Play's rules)", () => {
+  expect(manifest).not.toMatch(/REQUEST_IGNORE_BATTERY_OPTIMIZATIONS/);
+  const module = read(`${KOTLIN}IndexingForegroundModule.kt`);
+  expect(module).toMatch(/Settings\.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS/);
+  expect(module).not.toMatch(/ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS/);
 });
 
 test("native's fallback words are the app's own (English and Hindi)", () => {

@@ -198,6 +198,27 @@ describe('recoverFromLastRun', () => {
     expect(AppLogger.info).toHaveBeenCalledWith('IndexingRecovery', expect.stringContaining('killed (low-memory)'));
   });
 
+  test("keeps what Android said about a stop from outside (the kill check reads it), only from that process's record", async () => {
+    const run: OpenRun = {
+      started: T0 - 3_600_000, at: T0 - 60_000, job: 'gallery-deep', photosAtStart: 0, papersAtStart: 0,
+      photos: 40, papers: 0, pid: DEAD_PID, appOpen: false,
+    };
+    writeIndexingJson('run', run);
+    androidSays({ reason: 'other', at: T0 - 30_000, importance: 125, description: 'OneKeyClean' });
+    await recover();
+    expect(lastRuns()[0]).toMatchObject({ how: 'killed', reason: 'other', importance: 125, description: 'OneKeyClean' });
+    expect(AppLogger.info).toHaveBeenCalledWith('IndexingRecovery', expect.stringContaining('; importance 125; Android: "OneKeyClean"'));
+
+    // A record from before the run is about another process (pids are reused): nothing of it is kept.
+    __resetIndexingRecovery();
+    writeIndexingJson('run', run);
+    androidSays({ reason: 'other', at: T0 - 7_200_000, importance: 400, description: 'too many cached' });
+    await recover();
+    expect(lastRuns()[1]).toMatchObject({ how: 'unknown' });
+    expect(lastRuns()[1]).not.toHaveProperty('importance');
+    expect(lastRuns()[1]).not.toHaveProperty('description');
+  });
+
   test('looks once per start: later calls have nothing to do', async () => {
     leaveNote();
     const first = recoverFromLastRun();

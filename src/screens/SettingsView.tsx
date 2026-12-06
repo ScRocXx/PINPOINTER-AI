@@ -28,7 +28,9 @@ export interface SettingsViewProps {
   onChangePapers: () => void;
   onChangeNotifications: () => void;
   onOpenHelpers: () => void;
-  /** The voice and photo search sheet, placed by the container. */
+  /** The steps in this phone's own settings that let Pinpointer keep working (KeepWorkingSheet). */
+  onOpenKeepWorking: () => void;
+  /** The voice and photo search sheet and the keep-working sheet, placed by the container. */
   sheet?: React.ReactNode;
 }
 
@@ -42,6 +44,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   onChangePapers,
   onChangeNotifications,
   onOpenHelpers,
+  onOpenKeepWorking,
   sheet,
 }) => {
   const { t, lang, setLang } = useStrings();
@@ -128,8 +131,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             title={t('settings.notify')}
             subtitle={notifyStatus}
             onPress={onChangeNotifications}
-            last
             testID="settings-notifications"
+          />
+          <ListRow
+            icon="settings"
+            iconTint={Tints.bill}
+            title={t('settings.keepWorking')}
+            subtitle={t('settings.keepWorkingBody')}
+            onPress={onOpenKeepWorking}
+            last
+            testID="settings-keep-working"
           />
         </Card>
         <AppText variant="small" color="textSecondary" style={[styles.gutter, styles.note]} testID="settings-when-closed">

@@ -255,4 +255,18 @@ describe('HomeView', () => {
     await fireEvent.press(screen.getByText('Allow photos'));
     expect(p.onCheck).toHaveBeenCalledWith(false);
   });
+
+  test('a phone that keeps stopping Pinpointer: a card under the progress, with Fix it and Not now', async () => {
+    await renderHome(props());
+    expect(screen.queryByTestId('keep-working-card')).toBeNull();
+
+    const keepWorking = { onFix: jest.fn(), onNotNow: jest.fn() };
+    await renderHome(props({ photos: { ...idle, running: true, quick: false, checked: 600, total: 2400 }, keepWorking }));
+    expect(screen.getByText('Your phone stopped Pinpointer')).toBeTruthy();
+    expect(screen.getByTestId('home-progress')).toBeTruthy();
+    await fireEvent.press(screen.getByText('Fix it'));
+    expect(keepWorking.onFix).toHaveBeenCalledTimes(1);
+    await fireEvent.press(screen.getByText('Not now'));
+    expect(keepWorking.onNotNow).toHaveBeenCalledTimes(1);
+  });
 });

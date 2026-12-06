@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.provider.Settings
 import android.util.Log
 import com.facebook.react.bridge.Promise
@@ -21,7 +22,8 @@ import com.facebook.react.bridge.UiThreadUtil
  * into indexing need (IndexingWork, KeepReadingNote): the words in the app's
  * language, whether work is left, the "Tap to keep reading" note. And whether
  * notifications show, and a way to Pinpointer's notification settings
- * (src/utils/NotificationAccess.ts).
+ * (src/utils/NotificationAccess.ts); whether battery saving leaves Pinpointer
+ * alone, and a way to Android's battery list (src/utils/KeepWorkingGuide.ts).
  */
 class IndexingForegroundModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -163,6 +165,41 @@ class IndexingForegroundModule(reactContext: ReactApplicationContext) : ReactCon
             promise.resolve(true)
         } catch (e: Exception) {
             promise.reject("SETTINGS", e.message, e)
+        }
+    }
+
+    /**
+     * Whether Android's battery saving leaves Pinpointer alone ("Don't
+     * optimize", Unrestricted on Android 12+). Without it Android 12+ won't let
+     * indexing start again by itself (CarryOn.mayStartFromBackground).
+     */
+    @ReactMethod
+    fun batteryUnrestricted(promise: Promise) {
+        try {
+            val power = reactApplicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
+            promise.resolve(power.isIgnoringBatteryOptimizations(reactApplicationContext.packageName))
+        } catch (e: Exception) {
+            promise.reject("BATTERY", e.message, e)
+        }
+    }
+
+    /**
+     * Android's battery saving list, where the person sets Pinpointer to
+     * "Don't optimize" themselves (Pinpointer never asks for
+     * REQUEST_IGNORE_BATTERY_OPTIMIZATIONS). Resolves false where a phone has
+     * no such screen; JS then opens the app info page.
+     */
+    @ReactMethod
+    fun openBatteryList(promise: Promise) {
+        try {
+            val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            reactApplicationContext.startActivity(intent)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            // ActivityNotFoundException, or a phone maker's SecurityException.
+            Log.w(TAG, "No battery list on this phone", e)
+            promise.resolve(false)
         }
     }
 

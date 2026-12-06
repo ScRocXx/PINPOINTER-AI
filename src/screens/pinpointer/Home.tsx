@@ -1,9 +1,11 @@
-import React, { useCallback, useEffect } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { KeepWorkingSheet } from '../../components/KeepWorkingSheet';
 import { useToast } from '../../components/ui';
 import { useStrings } from '../../i18n';
 import { type PinpointerState, usePinpointerShared } from '../../hooks/PinpointerContext';
 import { useHomeOverview } from '../../hooks/useHomeOverview';
 import type { IndexingProgress } from '../../hooks/useIndexingProgress';
+import { useKeepWorkingCard } from '../../hooks/useKeepWorkingCard';
 import { usePinnedItems } from '../../hooks/usePinnedItems';
 import { usePhotoAccess } from '../../hooks/useStorageAccess';
 import { AppLogger } from '../../utils/AppLogger';
@@ -51,7 +53,8 @@ const selectHome = (s: PinpointerState) => ({
 
 /**
  * Home's wiring: the shared Pinpointer state, the Important stars and the
- * Home overview (tiles, photo totals, recent photos) into `HomeView`.
+ * Home overview (tiles, photo totals, recent photos) into `HomeView`, and
+ * the card for a phone that keeps stopping Pinpointer, with its steps.
  */
 const HomeInner: React.FC<HomeProps> = ({ onOpenImage, onScan, progress }) => {
   const { t } = useStrings();
@@ -86,6 +89,23 @@ const HomeInner: React.FC<HomeProps> = ({ onOpenImage, onScan, progress }) => {
     busy: photosRunning || papersRunning,
     progressTick: progress.photos.done + progress.papers.done,
   });
+  // The phone keeps stopping Pinpointer while it works: Fix it opens this phone's steps.
+  const { show: showKeepWorking, answer: answerKeepWorking } = useKeepWorkingCard();
+  const [keepWorkingOpen, setKeepWorkingOpen] = useState(false);
+  const keepWorking = useMemo(
+    () =>
+      showKeepWorking
+        ? {
+            onFix: () => {
+              answerKeepWorking();
+              setKeepWorkingOpen(true);
+            },
+            onNotNow: answerKeepWorking,
+          }
+        : null,
+    [answerKeepWorking, showKeepWorking],
+  );
+  const closeKeepWorking = useCallback(() => setKeepWorkingOpen(false), []);
 
   const openSearch = useCallback(
     (query?: string) => {
@@ -126,37 +146,41 @@ const HomeInner: React.FC<HomeProps> = ({ onOpenImage, onScan, progress }) => {
   );
 
   return (
-    <HomeView
-      onOpenSearch={() => openSearch()}
-      onScan={onScan}
-      photos={{
-        running: photosRunning,
-        paused: isPaused && !photosRunning,
-        // "Check again" from here looks at the newest photos only.
-        quick: progress.photos.quick && isSyncing && !isDeepSync,
-        processed: syncCount,
-        checked: progress.photos.done,
-        total: progress.photos.total ?? overview.photoTotal,
-        lastChecked: lastSyncTime,
-        waiting: progress.waiting,
-        off: photoAccess === 'denied' || photoAccess === 'blocked',
-      }}
-      papers={{
-        running: papersRunning,
-        done: papersRunning ? progress.papers.done : 0,
-        total: papersRunning ? progress.papers.total ?? 0 : 0,
-        lastChecked: lastDocSyncTime,
-      }}
-      onCheck={onCheck}
-      onPause={handlePauseSync}
-      onResume={handleResumeSync}
-      collections={overview.collections}
-      onOpenCollection={onOpenCollection}
-      pinned={pinned}
-      onOpenPinned={onOpenPinned}
-      recent={overview.recent}
-      onOpenPhoto={onOpenImage}
-    />
+    <>
+      <HomeView
+        onOpenSearch={() => openSearch()}
+        onScan={onScan}
+        photos={{
+          running: photosRunning,
+          paused: isPaused && !photosRunning,
+          // "Check again" from here looks at the newest photos only.
+          quick: progress.photos.quick && isSyncing && !isDeepSync,
+          processed: syncCount,
+          checked: progress.photos.done,
+          total: progress.photos.total ?? overview.photoTotal,
+          lastChecked: lastSyncTime,
+          waiting: progress.waiting,
+          off: photoAccess === 'denied' || photoAccess === 'blocked',
+        }}
+        papers={{
+          running: papersRunning,
+          done: papersRunning ? progress.papers.done : 0,
+          total: papersRunning ? progress.papers.total ?? 0 : 0,
+          lastChecked: lastDocSyncTime,
+        }}
+        onCheck={onCheck}
+        onPause={handlePauseSync}
+        onResume={handleResumeSync}
+        collections={overview.collections}
+        onOpenCollection={onOpenCollection}
+        pinned={pinned}
+        onOpenPinned={onOpenPinned}
+        recent={overview.recent}
+        onOpenPhoto={onOpenImage}
+        keepWorking={keepWorking}
+      />
+      <KeepWorkingSheet visible={keepWorkingOpen} onClose={closeKeepWorking} />
+    </>
   );
 };
 

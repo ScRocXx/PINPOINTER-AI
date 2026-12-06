@@ -16,6 +16,9 @@
  *   it with how the process ended (ProcessExit).
  * - The last RUNS_KEPT runs are kept (`runs`, oldest first). A run that did
  *   nothing and ended normally is left out.
+ * - A run closed after a stop from outside keeps what Android said about the
+ *   process (how visible it was, Android's own words), for the kill check
+ *   (PhoneStops) and the phone tests.
  */
 import { AppState } from 'react-native';
 import { getReadyCounts, readIndexingJson, writeIndexingJson } from '../database';
@@ -72,6 +75,20 @@ export interface RunRecord {
     /** The app was on screen at the last beat. */
     appOpen: boolean;
     timedOut?: boolean;
+    /**
+     * How visible the process was when it was stopped from outside, by
+     * Android's record (ActivityManager importance: 100 on screen, 125 a
+     * foreground service, 400 cached).
+     */
+    importance?: number;
+    /** Android's own words about that stop, when it gave any (no personal data: who stopped it, and why). */
+    description?: string;
+}
+
+/** What Android said about a stop from outside (ProcessExit), kept on the run. */
+export interface StopDetails {
+    importance: number | null;
+    description: string | null;
 }
 
 /** The run log is a record, never in the way: a failure is logged and indexing goes on. */
@@ -141,7 +158,7 @@ export const noteTimeout = (): void => {
     beat();
 };
 
-const recordOf = (run: OpenRun, how: RunEnd, ended: number, reason?: ExitReason | null): RunRecord => ({
+const recordOf = (run: OpenRun, how: RunEnd, ended: number, reason?: ExitReason | null, said?: StopDetails | null): RunRecord => ({
     started: run.started,
     lastBeat: run.at,
     ended,
@@ -152,7 +169,24 @@ const recordOf = (run: OpenRun, how: RunEnd, ended: number, reason?: ExitReason 
     papers: Math.max(0, run.papers - run.papersAtStart),
     appOpen: run.appOpen,
     ...(run.timedOut ? { timedOut: true } : {}),
+    ...(typeof said?.importance === 'number' ? { importance: said.importance } : {}),
+    // Short: it is a note for the log, not a place for long text.
+    ...(said?.description ? { description: said.description.slice(0, 160) } : {}),
 });
+
+type RunClosedListener = (record: RunRecord) => void;
+const closedListeners = new Set<RunClosedListener>();
+
+/**
+ * Called with each run an earlier process left open, once it is closed
+ * (IndexingRecovery, at the start after the stop): the kill check looks again.
+ */
+export const onRunClosed = (listener: RunClosedListener): (() => void) => {
+    closedListeners.add(listener);
+    return () => {
+        closedListeners.delete(listener);
+    };
+};
 
 /** The last runs that ended, oldest first. */
 export const lastRuns = (): RunRecord[] => quietly('read the last runs', [], () => {
@@ -189,17 +223,28 @@ export const leftOpenRun = (): OpenRun | null =>
 
 /**
  * Closes the run an earlier process left open: how it ended, Android's
- * reason, and when (the last beat when Android doesn't say).
+ * reason, and when (the last beat when Android doesn't say), with what
+ * Android said about the process (`said`).
  */
-export const closeLeftOpenRun = (how: RunEnd, reason: ExitReason | null, endedAt: number | null): RunRecord | null =>
-    quietly('close the open run', null, () => {
+export const closeLeftOpenRun = (
+    how: RunEnd,
+    reason: ExitReason | null,
+    endedAt: number | null,
+    said?: StopDetails | null,
+): RunRecord | null => {
+    const record = quietly('close the open run', null, () => {
         const run = leftOpenRun();
         if (!run) return null;
         writeIndexingJson('run', null);
-        const record = recordOf(run, how, endedAt ?? run.at, reason);
-        keep(record);
-        return record;
+        const closed = recordOf(run, how, endedAt ?? run.at, reason, said);
+        keep(closed);
+        return closed;
     });
+    if (record) {
+        closedListeners.forEach(listener => quietly('tell about the closed run', undefined, () => listener(record)));
+    }
+    return record;
+};
 
 /** True while this process has a run open. */
 export const isRunOpen = (): boolean => current !== null;
@@ -209,4 +254,5 @@ export const __resetRunLog = () => {
     if (beatTimer) clearInterval(beatTimer);
     beatTimer = null;
     current = null;
+    closedListeners.clear();
 };
