@@ -27,7 +27,7 @@ adb shell cmd jobscheduler run -f com.pinpointer.app 4711   # force the charging
 npx jest --testMatch '**/research/experiments/app-search.exp.ts'   # research experiments (not part of npx jest; see research/experiments/README.md)
 cd tools/search-bench && npm install && node corpus/generate.js && npm run desk && node score.js out/desk-results.jsonl   # search accuracy bench on 10,000 test items, real SQLite (tools/search-bench/README.md)
 node tools/search-bench/device/bench.js all    # the same bench on a phone over adb (bench APK: device/bench.js build); A-to-Z phone checks: tools/search-bench/CHECKLIST.md
-node tools/search-bench/device/bench.js memory --voice   # memory per model on a phone (bench APK): rest, readers, CLIP image model, voice, each freed in turn; dumpsys meminfo every 2 s → out/device/memory.json, peak against the 350 MB target (--photos N, default 60)
+node tools/search-bench/device/bench.js memory --voice   # memory per model on a phone (bench APK): rest, each reader alone (Latin, Devanagari, labels), Latin at --side px (default 1024; 0 skips), indexing's round, CLIP image model, voice, each freed in turn; dumpsys meminfo every 2 s → out/device/memory.json, peak against the 350 MB target (--photos N, default 60)
 cd tools/preview && npm install && npm run dev   # browser preview of the UI kit and screens (react-native-web), `npm run shots -- out` for phone screenshots (stories in `tools/preview/src/stories.tsx`, including `home*`, `viewer*` and `search-*`; `tools/preview/src/shims/` swaps the database, permissions, pickers and text reading for sample data, so whole screens like Photos, Papers and Scan render; a story's `act` presses a button, taps or double taps before its shot)
 ```
 

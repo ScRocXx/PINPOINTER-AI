@@ -10,7 +10,7 @@
  *   node device/bench.js push              copy the test photos and PDFs to the phone
  *   node device/bench.js grant             photo access + All files access, without taps
  *   node device/bench.js index             open the app, index everything, watch memory and heat
- *   node device/bench.js memory            what each big model costs in memory, and that they take turns (--photos 60, --voice)
+ *   node device/bench.js memory            what each big model costs in memory, and that they take turns (--photos 60, --voice, --side 1024)
  *   node device/bench.js search            run every search on the phone, pull and score the results
  *   node device/bench.js all               check → push → grant → index → search
  *   node device/bench.js clean             take the test files off the phone (--reset-app also clears the app)
@@ -79,11 +79,20 @@ const readPhone = name => {
     return null;
   }
 };
+/**
+ * Puts a file in the app's bench folder whole: pushed under a temporary name,
+ * then renamed. The app looks for request.json every 2 s and could otherwise
+ * read it while adb is still writing it ("not a bench command").
+ */
 const pushJson = (name, data) => {
   const tmp = path.join(os.tmpdir(), `pinpointer-bench-${process.pid}-${name}`);
   fs.writeFileSync(tmp, typeof data === 'string' ? data : JSON.stringify(data));
-  adb(['push', tmp, `${PHONE_BENCH}/${name}`], { quiet: true });
-  fs.unlinkSync(tmp);
+  try {
+    adb(['push', tmp, `${PHONE_BENCH}/${name}.part`], { quiet: true });
+    sh(`mv -f ${PHONE_BENCH}/${name}.part ${PHONE_BENCH}/${name}`);
+  } finally {
+    fs.unlinkSync(tmp);
+  }
 };
 const request = cmd => pushJson('request.json', cmd);
 
@@ -264,17 +273,22 @@ const index = async () => {
 
 /**
  * What each big model costs in memory, and that they take turns (src/services/ModelMemory.ts):
- * the app reads the newest photos with the photo readers, then makes their vectors with CLIP's
- * image model (and with --voice loads the speech model), resting 20 s between, while this samples
- * `dumpsys meminfo` every 2 s. Nothing is written to the app's index. Indexing is paused for the
- * check; reopen the app to carry on. The target on a 2–3 GB phone: under 350 MB at any time.
+ * the app reads the newest photos with each photo reader alone (Latin, Devanagari, the labeler),
+ * with the Latin reader at a smaller size (--side, default 1024; 0 skips it), then as indexing
+ * reads them (one model at a time), then makes their vectors with CLIP's image model (and with
+ * --voice loads the speech model), freeing everything and resting 20 s after each, while this
+ * samples `dumpsys meminfo` every 2 s. Nothing is written to the app's index. Indexing is paused
+ * for the check; reopen the app to carry on. The target on a 2–3 GB phone: under 350 MB at any time.
  */
 const memory = async () => {
   await launch();
   sh(`rm -f ${PHONE_BENCH}/memory-done.json ${PHONE_BENCH}/memory-phase.json`, { allowFail: true, quiet: true });
   const photos = Number(arg('photos', 60));
-  request({ cmd: 'memory', photos, voice: flag('voice') });
-  say(`memory check: ${photos} photos read, then encoded${flag('voice') ? ', then the speech model' : ''} (about ${Math.round((photos * 3 + 120) / 60)} min)…`);
+  const side = Number(arg('side', 1024));
+  request({ cmd: 'memory', photos, voice: flag('voice'), side });
+  const passes = 5 + (side > 0 ? 1 : 0); // each reader alone, the size check, indexing's round, CLIP
+  const rests = 2 + passes + (flag('voice') ? 2 : 0);
+  say(`memory check: ${photos} photos read with each reader, then as indexing reads them, then encoded${flag('voice') ? ', then the speech model' : ''} (about ${Math.round((photos * passes + rests * 20) / 60)} min)…`);
   const log = path.join(DEV, 'memory-monitor.jsonl');
   fs.mkdirSync(DEV, { recursive: true });
   fs.writeFileSync(log, '');
@@ -292,9 +306,20 @@ const memory = async () => {
     if (done) {
       process.stdout.write('\n');
       const summary = Object.entries(byPhase).map(([name, samples]) => {
-        const totals = samples.map(m => m.totalMb).sort((a, b) => a - b);
-        const natives = samples.map(m => m.parts['Native Heap'] ?? 0).sort((a, b) => a - b);
-        return { phase: name, samples: samples.length, peakMb: totals[totals.length - 1], medianMb: totals[Math.floor(totals.length / 2)], nativePeakMb: natives[natives.length - 1] };
+        const sorted = part => samples.map(part).sort((a, b) => a - b);
+        const totals = sorted(m => m.totalMb);
+        const natives = sorted(m => m.parts['Native Heap'] ?? 0);
+        const javas = sorted(m => m.parts['Java Heap'] ?? 0);
+        const median = list => list[Math.floor(list.length / 2)];
+        return {
+          phase: name,
+          samples: samples.length,
+          peakMb: totals[totals.length - 1],
+          medianMb: median(totals),
+          nativePeakMb: natives[natives.length - 1],
+          nativeMedianMb: median(natives),
+          javaPeakMb: javas[javas.length - 1],
+        };
       });
       fs.writeFileSync(path.join(DEV, 'memory.json'), JSON.stringify({ at: Date.now(), done, summary }, null, 2));
       console.table(summary);

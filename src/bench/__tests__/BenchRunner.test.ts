@@ -33,13 +33,14 @@ describe('parseCommand', () => {
         expect(parseCommand('{"cmd":"status"}')).toEqual({ cmd: 'status' });
         expect(parseCommand('{"cmd":"index"}')).toEqual({ cmd: 'index' });
         expect(parseCommand('{"cmd":"search","k":30,"queries":"q.jsonl"}')).toEqual({ cmd: 'search', k: 30, queries: 'q.jsonl' });
-        expect(parseCommand('{"cmd":"memory","photos":40,"voice":true}')).toEqual({ cmd: 'memory', photos: 40, voice: true });
+        expect(parseCommand('{"cmd":"memory","photos":40,"voice":true,"side":800}')).toEqual({ cmd: 'memory', photos: 40, voice: true, side: 800 });
     });
 
     test('caps and cleans what a memory check asks for', () => {
-        expect(parseCommand('{"cmd":"memory"}')).toEqual({ cmd: 'memory', photos: 60, voice: false });
-        expect(parseCommand('{"cmd":"memory","photos":9000,"voice":"yes"}')).toEqual({ cmd: 'memory', photos: 500, voice: false });
-        expect(parseCommand('{"cmd":"memory","photos":-3}')).toEqual({ cmd: 'memory', photos: 60, voice: false });
+        expect(parseCommand('{"cmd":"memory"}')).toEqual({ cmd: 'memory', photos: 60, voice: false, side: 1024 });
+        expect(parseCommand('{"cmd":"memory","photos":9000,"voice":"yes","side":5000}')).toEqual({ cmd: 'memory', photos: 500, voice: false, side: 1600 });
+        expect(parseCommand('{"cmd":"memory","photos":-3,"side":-1}')).toEqual({ cmd: 'memory', photos: 60, voice: false, side: 1024 });
+        expect(parseCommand('{"cmd":"memory","side":0}')).toEqual({ cmd: 'memory', photos: 60, voice: false, side: 0 });
     });
 
     test('caps and cleans what a search asks for', () => {
@@ -143,7 +144,10 @@ describe('startBench', () => {
     test('a memory check goes through each phase, frees the models between them, and stores nothing', async () => {
         useFiles();
         const { NativeModules } = require('react-native');
-        const readText = jest.fn(async () => ({ results: [{ script: 'latin', text: 'Electricity bill' }] }));
+        const readText = jest.fn(async (_uri: string, options: { scripts: string[] }) => ({
+            results: options.scripts.map(script => ({ script, text: script === 'latin' ? 'Electricity bill' : '' })),
+            labels: [],
+        }));
         const release = jest.fn(async () => true);
         NativeModules.PhotoReader = { readText, release };
         const releaseSTT = NativeModules.SherpaOnnxModule.releaseSTT as jest.Mock;
@@ -154,27 +158,55 @@ describe('startBench', () => {
                 page_info: { has_next_page: false },
             });
             const rowsBefore = getIndexedCount();
-            files.set(`${BENCH_DIR}/request.json`, '{"cmd":"memory","photos":2,"voice":true}');
+            files.set(`${BENCH_DIR}/request.json`, '{"cmd":"memory","photos":2,"voice":true,"side":800}');
             const stop = startBench();
-            await runTicks(70); // five quiet phases of 20 s, at 2 s a tick
+            await runTicks(130); // ten quiet phases of 20 s, at 2 s a tick
             stop();
 
             const done = JSON.parse(files.get(`${BENCH_DIR}/memory-done.json`) ?? '{}');
+            const phase = (name: string) => done.phases.find((p: { phase: string }) => p.phase === name);
             expect(done.photos).toBe(2);
-            expect(done.phases.map((p: { phase: string }) => p.phase)).toEqual(
-                ['rest', 'reader', 'reader-off', 'clip', 'clip-off', 'voice', 'voice-off'],
-            );
-            expect(done.phases.find((p: { phase: string }) => p.phase === 'reader').done).toBe(2);
-            expect(done.phases.find((p: { phase: string }) => p.phase === 'clip').done).toBe(2);
+            expect(done.phases.map((p: { phase: string }) => p.phase)).toEqual([
+                'rest',
+                'latin', 'latin-off',
+                'devanagari', 'devanagari-off',
+                'labels', 'labels-off',
+                'latin-800', 'latin-800-off',
+                'reader', 'reader-off',
+                'clip', 'clip-off',
+                'voice', 'voice-off',
+            ]);
+            for (const name of ['latin', 'devanagari', 'labels', 'latin-800', 'reader', 'clip']) expect(phase(name).done).toBe(2);
             expect(JSON.parse(files.get(`${BENCH_DIR}/memory-phase.json`) ?? '{}').phase).toBe('done');
-            expect(readText).toHaveBeenCalledTimes(2);
-            expect(release).toHaveBeenCalled(); // the readers were freed before the image model ran
+            // Each reader alone, then the size check, then indexing's round (Latin for both, Devanagari while it learns, no labels).
+            const asked = readText.mock.calls.map(([, options]) => options);
+            expect(asked.slice(0, 2)).toEqual([{ scripts: ['latin'] }, { scripts: ['latin'] }]);
+            expect(asked.slice(2, 4)).toEqual([{ scripts: ['devanagari'] }, { scripts: ['devanagari'] }]);
+            expect(asked[4]).toEqual({ scripts: [], labelBelowChars: 1, maxSide: 512 });
+            expect(asked.slice(6, 8)).toEqual([{ scripts: ['latin'], maxSide: 800 }, { scripts: ['latin'], maxSide: 800 }]);
+            expect(asked).toHaveLength(12);
+            expect(release).toHaveBeenCalled(); // the readers were freed between the phases
             expect(releaseSTT).toHaveBeenCalledTimes(1);
             expect(getIndexedCount()).toBe(rowsBefore);
             expect(JSON.stringify(done)).not.toContain('Electricity');
         } finally {
             delete NativeModules.PhotoReader;
         }
+    });
+
+    test('a request still being copied over is read again at the next poll, not refused', async () => {
+        useFiles();
+        files.set(`${BENCH_DIR}/request.json`, '{"cmd":"pri');
+        const stop = startBench();
+        await runTicks(1);
+        expect(files.has(`${BENCH_DIR}/error.json`)).toBe(false);
+        expect(files.has(`${BENCH_DIR}/request.json`)).toBe(true);
+        files.set(`${BENCH_DIR}/request.json`, '{"cmd":"privacy"}');
+        await runTicks(2);
+        stop();
+        expect(files.has(`${BENCH_DIR}/privacy.json`)).toBe(true);
+        expect(files.has(`${BENCH_DIR}/error.json`)).toBe(false);
+        expect(files.has(`${BENCH_DIR}/request.json`)).toBe(false);
     });
 
     test('a bad request is reported, not run', async () => {
