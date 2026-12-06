@@ -3,7 +3,8 @@
  *
  * IndexingService is a small fake whose snapshot each test sets; DeviceGate
  * is the real one, fed through the mocked IndexingScheduler.getDeviceState;
- * the native module (IndexingForeground) comes from jest.setup.js.
+ * the native module (IndexingForeground) comes from jest.setup.js; the work
+ * a resume queues (BackgroundIndexingTask) is a mock.
  */
 import { AppState, DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 import {
@@ -14,6 +15,7 @@ import {
   START_AFTER_MS,
   UPDATE_EVERY_MS,
   __resetForegroundIndexing,
+  carryOnTexts,
   isForegroundIndexingOn,
   noteFor,
   runKeepAliveTask,
@@ -26,6 +28,7 @@ import { en, hi } from '../../i18n/strings';
 import { setCurrentLanguage } from '../../i18n/current';
 import { getGalleryTotalCount } from '../../utils/GallerySync';
 import { noteTimeout } from '../RunLog';
+import { prepareForWork, resumeIndexingWork } from '../BackgroundIndexingTask';
 
 jest.mock('../IndexingService', () => {
   const empty = { running: null, queued: [], galleryProcessed: 0, docsProcessed: 0, docsTotal: 0 };
@@ -52,6 +55,10 @@ jest.mock('../IndexingService', () => {
 });
 jest.mock('../../database', () => ({ getReadyCounts: jest.fn(() => ({ photos: 1240, papers: 3 })) }));
 jest.mock('../RunLog', () => ({ noteTimeout: jest.fn() }));
+jest.mock('../BackgroundIndexingTask', () => ({
+  prepareForWork: jest.fn(),
+  resumeIndexingWork: jest.fn(async () => 'finished'),
+}));
 jest.mock('../../utils/GallerySync', () => ({ getGalleryTotalCount: jest.fn(async () => 7800) }));
 jest.mock('../../utils/AppLogger', () => ({
   AppLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -67,7 +74,10 @@ const fg = NativeModules.IndexingForeground as {
   update: jest.Mock;
   setAwake: jest.Mock;
   stop: jest.Mock;
+  setTexts: jest.Mock;
+  setWorkLeft: jest.Mock;
 };
+const resume = resumeIndexingWork as jest.Mock;
 const scheduler = NativeModules.IndexingScheduler as { getDeviceState: jest.Mock };
 const app = AppState as unknown as { currentState: unknown; addEventListener: jest.Mock };
 const total = getGalleryTotalCount as jest.Mock;
@@ -135,6 +145,7 @@ beforeEach(() => {
   queue.__reset();
   app.currentState = 'active';
   fg.start.mockResolvedValue(true);
+  resume.mockResolvedValue('finished');
   total.mockResolvedValue(7800);
   scheduler.getDeviceState.mockResolvedValue(device());
 });
@@ -433,5 +444,145 @@ describe('ending', () => {
     await goTo('active');
     await advance(0);
     expect(fg.start).toHaveBeenCalledTimes(2); // busy all along: at once
+  });
+});
+
+describe('carrying on by itself (Android started the service)', () => {
+  it('in a process without the app: takes the service over, queues the work, ends when it is done', async () => {
+    app.currentState = 'background';
+    let finishWork!: (outcome: string) => void;
+    resume.mockImplementationOnce(() => new Promise(done => (finishWork = done)));
+    let ended = false;
+    runKeepAliveTask({ resume: true }).then(() => {
+      ended = true;
+    });
+    await settle();
+    expect(prepareForWork).toHaveBeenCalledTimes(1);
+    expect(resume).toHaveBeenCalledTimes(1);
+    expect(isForegroundIndexingOn()).toBe(true);
+    expect(fg.start).not.toHaveBeenCalled(); // Android started it: taken over, not started again
+    expect(fg.setAwake).toHaveBeenLastCalledWith(true);
+    expect(fg.setTexts).toHaveBeenCalledWith(carryOnTexts());
+
+    // Queueing the work takes a moment: an empty queue meanwhile isn't the end.
+    await advance(IDLE_GRACE_MS * 2);
+    expect(ended).toBe(false);
+    expect(fg.stop).not.toHaveBeenCalled();
+
+    queue.__set({ running: 'gallery-deep' });
+    await advance(1_000);
+    expect(lastNote()).toMatchObject({ title: en['progress.photosTitle'], text: '1,240 of 7,800' });
+
+    queue.__set({ running: null });
+    finishWork('finished');
+    await advance(IDLE_GRACE_MS);
+    expect(ended).toBe(true);
+    expect(fg.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('with the app already running the service: no second start, and the work joins it', async () => {
+    watchForegroundIndexing();
+    queue.__set({ running: 'gallery-deep' });
+    await advance(START_AFTER_MS);
+    expect(fg.start).toHaveBeenCalledTimes(1);
+
+    runKeepAliveTask({ resume: true });
+    await settle();
+    expect(fg.start).toHaveBeenCalledTimes(1);
+    expect(isForegroundIndexingOn()).toBe(true);
+    expect(resume).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends after the grace when there is nothing to pick up (no photos allowed any more)', async () => {
+    app.currentState = 'background';
+    resume.mockResolvedValueOnce('no-permission');
+    let ended = false;
+    runKeepAliveTask({ resume: true }).then(() => {
+      ended = true;
+    });
+    await advance(IDLE_GRACE_MS);
+    expect(ended).toBe(true);
+    expect(fg.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('Pause in the notification still pauses everything', async () => {
+    app.currentState = 'background';
+    resume.mockImplementationOnce(() => new Promise(() => undefined));
+    let ended = false;
+    runKeepAliveTask({ resume: true }).then(() => {
+      ended = true;
+    });
+    queue.__set({ running: 'gallery-deep' });
+    await settle();
+    await fromService('pause');
+    expect(queue.pauseAll).toHaveBeenCalledTimes(1);
+    expect(ended).toBe(true);
+    expect(isForegroundIndexingOn()).toBe(false);
+  });
+
+  it('a start by the app itself never queues work of its own', async () => {
+    watchForegroundIndexing();
+    runKeepAliveTask();
+    await advance(IDLE_GRACE_MS);
+    expect(resume).not.toHaveBeenCalled();
+    expect(prepareForWork).not.toHaveBeenCalled();
+  });
+});
+
+describe('what native knows about the work (for the ways back in)', () => {
+  it('work is left while the queue is busy, and not once it runs out, with or without the service', async () => {
+    watchForegroundIndexing();
+    // An empty queue at the start says nothing: a "Tap to keep reading" note may be waiting.
+    await advance(IDLE_GRACE_MS * 2);
+    expect(fg.setWorkLeft).not.toHaveBeenCalled();
+
+    queue.__set({ running: 'gallery-quick' });
+    expect(fg.setWorkLeft).toHaveBeenLastCalledWith(true);
+    queue.__set({ running: null });
+    await advance(IDLE_GRACE_MS / 2);
+    queue.__set({ running: 'rekey' }); // the next job: the same spell of work
+    queue.__set({ running: null });
+    await advance(IDLE_GRACE_MS);
+    expect(fg.setWorkLeft.mock.calls).toEqual([[true], [false]]);
+    expect(fg.start).not.toHaveBeenCalled();
+  });
+
+  it("the charging job's time running out in the background is not the work being done", async () => {
+    app.currentState = 'background';
+    watchForegroundIndexing();
+    queue.__set({ running: 'gallery-deep' }); // the charging job, in a process the app ran in before
+    queue.__set({ running: null }); // its 8 minutes are up: it paused the check
+    await advance(IDLE_GRACE_MS * 2);
+    expect(fg.setWorkLeft.mock.calls).toEqual([[true]]); // it says what is left itself
+  });
+
+  it('work stays left when Android stops the service for the day: the work just waits', async () => {
+    watchForegroundIndexing();
+    queue.__set({ running: 'gallery-deep' });
+    await advance(START_AFTER_MS);
+    await goTo('background');
+    await fromService('timeout');
+    await advance(IDLE_GRACE_MS * 2);
+    expect(fg.setWorkLeft.mock.calls).toEqual([[true]]);
+    expect(fg.stop).not.toHaveBeenCalled();
+  });
+});
+
+describe('the words native keeps (restarts and the "Tap to keep reading" note)', () => {
+  it("saves them in the app's language when watching starts, and again whenever the app opens", async () => {
+    setCurrentLanguage('hi');
+    watchForegroundIndexing();
+    expect(fg.setTexts).toHaveBeenLastCalledWith({
+      channel: hi['notify.channel'],
+      title: hi['progress.photosTitle'],
+      pause: hi['progress.pause'],
+      keepTitle: hi['notify.keepTitle'],
+      keepText: hi['notify.keepText'],
+    });
+
+    await goTo('background');
+    setCurrentLanguage('en'); // changed in Settings
+    await goTo('active');
+    expect(fg.setTexts).toHaveBeenLastCalledWith(expect.objectContaining({ keepTitle: en['notify.keepTitle'], title: en['progress.photosTitle'] }));
   });
 });

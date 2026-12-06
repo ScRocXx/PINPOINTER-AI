@@ -37,4 +37,14 @@ class MainActivity : ReactActivity() {
     setIntent(intent)
     DocumentAccessModule.handleShareIntent(this, intent)
   }
+
+  override fun onResume() {
+    super.onResume()
+    // The person is here: a Pause from the indexing notification no longer holds (IndexingWork),
+    // the "Tap to keep reading" note has done its job, and opened from it, the work starts
+    // again at once.
+    IndexingWork.appOpened(this)
+    KeepReadingNote.cancel(this)
+    IndexingForegroundService.resumeIfAsked(this)
+  }
 }

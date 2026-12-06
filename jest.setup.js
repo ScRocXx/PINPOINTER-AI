@@ -62,6 +62,10 @@ Object.assign(NativeModules, {
     update: jest.fn(),
     setAwake: jest.fn(),
     stop: jest.fn(),
+    // the ways back into indexing (IndexingWork, KeepReadingNote)
+    setTexts: jest.fn(),
+    setWorkLeft: jest.fn(),
+    offerKeepReading: jest.fn(),
     notificationsShown: jest.fn(async () => true),
     openNotificationSettings: jest.fn(async () => true),
   },

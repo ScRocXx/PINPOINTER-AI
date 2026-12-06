@@ -23,7 +23,15 @@ import com.facebook.react.jstasks.HeadlessJsTaskEventListener
  *
  * The JS task stops itself after BUDGET_MS. If the conditions stop holding
  * first (phone unplugged), onStopJob tells JS to pause; deep sync keeps its
- * cursor and the next run carries on from there.
+ * cursor and the next run carries on from there. When photos are still left
+ * then, JS leaves the quiet "Tap to keep reading" note (KeepReadingNote).
+ *
+ * Work the indexing service didn't finish (Android closed the app, the phone
+ * restarted) is handed to that service instead when Android lets this app
+ * start it from the background (battery optimisation off for Pinpointer, or
+ * Android 11 and older): it keeps going past this job's few minutes, with its
+ * notification (CarryOn, plan step 4). Nothing runs while the person has
+ * paused indexing from its notification, until they open the app.
  */
 class IndexingJobService : JobService(), HeadlessJsTaskEventListener {
 
@@ -47,6 +55,21 @@ class IndexingJobService : JobService(), HeadlessJsTaskEventListener {
         // that on (IndexingForegroundService): it is already doing this job's work.
         if (IndexingForegroundService.instance?.inForeground == true) {
             Log.i(TAG, "Indexing already runs in the foreground service, skipping this run")
+            return false
+        }
+        // Pause in the notification: nothing until the person opens the app again.
+        if (IndexingWork.isPausedByPerson(this)) {
+            Log.i(TAG, "Indexing is paused by the person, skipping this run")
+            return false
+        }
+        // Work cut short, and Android lets the service start from here: it carries on past this
+        // job's few minutes, and this job ends (on Android 16 a job running alongside a foreground
+        // service uses up its own time).
+        if (IndexingWork.shouldResume(this) && !IndexingWork.dailyTimeUsedUp(this) &&
+            IndexingWork.mayStartFromBackground(this) &&
+            IndexingForegroundService.resume(this, "charging-time job")
+        ) {
+            Log.i(TAG, "Handed the work to the foreground service")
             return false
         }
         params = jobParams

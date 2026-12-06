@@ -60,3 +60,88 @@ test('the notification is quiet: low importance, no sound, only alerts once', ()
 test('the charging-time job leaves the work to the service while it runs', () => {
   expect(read(`${KOTLIN}IndexingJobService.kt`)).toMatch(/IndexingForegroundService\.instance\?\.inForeground == true/);
 });
+
+// ─── The ways back in after work was cut short (plan step 4, CarryOn.kt) ─────
+
+test('the service is sticky and carries on when Android starts it again (no intent) or a resume asks', () => {
+  expect(service).toMatch(/return START_STICKY/);
+  expect(service).toMatch(/val resuming = intent == null \|\| intent\.action == ACTION_RESUME/);
+  // the JS task is told to pick the work up again
+  expect(service).toMatch(/putBoolean\("resume", resume\)/);
+  expect(controller).toMatch(/data\?\.resume/);
+  // a refused start or Android's daily limit leaves the note
+  expect(service.match(/KeepReadingNote\.offer\(this\)/g)?.length).toBeGreaterThanOrEqual(2);
+});
+
+test('the manifest declares the restart receiver: only the system reaches it', () => {
+  const entry = manifest.match(/<receiver\s+android:name="\.IndexingBootReceiver"[\s\S]*?<\/receiver>/)?.[0];
+  expect(entry).toBeDefined();
+  expect(entry).toMatch(/android:exported="false"/);
+  expect(entry).toMatch(/android\.intent\.action\.BOOT_COMPLETED/);
+  expect(entry).toMatch(/android\.intent\.action\.MY_PACKAGE_REPLACED/);
+  expect(manifest).toMatch(/<uses-permission android:name="android\.permission\.RECEIVE_BOOT_COMPLETED" \/>/);
+  const receiver = read(`${KOTLIN}IndexingBootReceiver.kt`);
+  expect(receiver).toMatch(/IndexingWork\.shouldResume\(context\)/);
+  expect(receiver).toMatch(/IndexingWork\.dailyTimeUsedUp\(context\)/);
+});
+
+test('the charging-time job waits while the person has paused, and hands cut-short work to the service when Android allows', () => {
+  const job = read(`${KOTLIN}IndexingJobService.kt`);
+  expect(job).toMatch(/IndexingWork\.isPausedByPerson\(this\)/);
+  expect(job).toMatch(/IndexingWork\.mayStartFromBackground\(this\)/);
+  expect(job).toMatch(/IndexingForegroundService\.resume\(this, /);
+});
+
+test("only Pause holds the work: the ways back in don't read Android's exit record (before Android 14 an app update is recorded as the person's stop)", () => {
+  for (const file of ['IndexingWork.kt', 'IndexingBootReceiver.kt', 'KeepReadingNote.kt', 'IndexingJobService.kt', 'CarryOn.kt']) {
+    expect(read(`${KOTLIN}${file}`)).not.toMatch(/getHistoricalProcessExitReasons|REASON_USER_REQUESTED|"user-requested"/);
+  }
+});
+
+test('opening the app lifts a pause, and a tap on the note starts the work again', () => {
+  const activity = read(`${KOTLIN}MainActivity.kt`);
+  const onResume = activity.match(/override fun onResume\(\) \{[\s\S]*?\n {2}\}/)?.[0];
+  expect(onResume).toMatch(/IndexingWork\.appOpened\(this\)/);
+  expect(onResume).toMatch(/KeepReadingNote\.cancel\(this\)/);
+  expect(onResume).toMatch(/IndexingForegroundService\.resumeIfAsked\(this\)/);
+  const note = read(`${KOTLIN}KeepReadingNote.kt`);
+  expect(note).toMatch(/putExtra\(EXTRA_KEEP_READING, true\)/);
+  // PendingIntents that differ only in extras are one: the note's must not be the progress note's (0)
+  expect(note).toMatch(/private const val REQUEST_CODE = 2/);
+  expect(note).toMatch(/setAutoCancel\(true\)/);
+});
+
+test('JS uses the module methods Kotlin has', () => {
+  const module = read(`${KOTLIN}IndexingForegroundModule.kt`);
+  for (const method of ['start', 'update', 'setAwake', 'stop', 'setTexts', 'setWorkLeft', 'offerKeepReading']) {
+    expect(module).toMatch(new RegExp(`@ReactMethod\\s+fun ${method}\\(`));
+  }
+  expect(controller).toMatch(/native\(\)\?\.setTexts\(/);
+  const task = read('src/services/BackgroundIndexingTask.ts');
+  expect(task).toMatch(/module\.setWorkLeft\?\.\(false\)/);
+  expect(controller).toMatch(/native\(\)\?\.setWorkLeft\(left\)/);
+  expect(controller).toMatch(/tellWorkLeft\(true\)/);
+  expect(controller).toMatch(/tellWorkLeft\(false\)/);
+  expect(task).toMatch(/module\.offerKeepReading\?\.\(\)/);
+});
+
+test("native's fallback words are the app's own (English and Hindi)", () => {
+  const { en, hi } = require('../src/i18n/strings');
+  const carryOn = read(`${KOTLIN}CarryOn.kt`);
+  const block = name => carryOn.match(new RegExp(`val ${name} = CarryOnTexts\\(([\\s\\S]*?)\\n        \\)`))?.[1];
+  const field = (text, key) => text.match(new RegExp(`${key} = "([^"]*)"`))?.[1];
+  const keys = {
+    channel: 'notify.channel',
+    title: 'progress.photosTitle',
+    pause: 'progress.pause',
+    keepTitle: 'notify.keepTitle',
+    keepText: 'notify.keepText',
+  };
+  for (const [name, strings] of [['ENGLISH', en], ['HINDI', hi]]) {
+    const text = block(name);
+    expect(text).toBeDefined();
+    for (const [key, stringKey] of Object.entries(keys)) {
+      expect([name, key, field(text, key)]).toEqual([name, key, strings[stringKey]]);
+    }
+  }
+});

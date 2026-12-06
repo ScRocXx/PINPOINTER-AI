@@ -1,10 +1,12 @@
 package com.pinpointer.app
 
+import android.app.Activity
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Handler
@@ -49,8 +51,16 @@ import com.facebook.react.jstasks.HeadlessJsTaskEventListener
  * in the background (opening the app resets that): at the limit, onTimeout
  * stops it, and the work waits for the next app open or the charging-time job.
  *
- * Not sticky: if Android closes the app, the charging-time job
- * (IndexingJobService) and the next app open carry on.
+ * When work is cut short, it comes back by itself where Android allows it
+ * (CarryOn, plan step 4): the service is sticky, so Android starts it again
+ * after closing the app; IndexingBootReceiver starts it after the phone
+ * restarts or the app is updated; the charging-time job hands its work to it
+ * when battery optimisation is off for Pinpointer. Such a start (ACTION_RESUME,
+ * or no intent for Android's restart) runs the JS task with `resume`, which
+ * picks the work up again without the app's screen. Where Android doesn't
+ * allow the start (a restart on Android 12+, usually), the quiet "Tap to keep
+ * reading your photos" note is left instead (KeepReadingNote); a tap on it
+ * opens the app, which starts the service (resumeIfAsked).
  */
 class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
 
@@ -62,6 +72,10 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
         const val EVENT = "PinpointerForeground"
         const val ACTION_START = "com.pinpointer.app.action.KEEP_INDEXING"
         const val ACTION_PAUSE = "com.pinpointer.app.action.PAUSE_INDEXING"
+        /** Started by Android's side, not by JS: work cut short carries on (resume()). */
+        const val ACTION_RESUME = "com.pinpointer.app.action.RESUME_INDEXING"
+        /** Why a resume happened, for the log. */
+        private const val EXTRA_WHY = "com.pinpointer.app.extra.WHY"
         const val CHANNEL_ID = "indexing"
         const val NOTIFICATION_ID = 4712
         private const val WAKE_LOCK_TAG = "Pinpointer:indexing"
@@ -70,7 +84,7 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
         /** After Pause, JS pauses the queue and ends its task; the service stops by then anyway. */
         private const val PAUSE_GRACE_MS = 3_000L
         /** The cyan of the Pinpointer mark (PinMark's front pin), for the small icon. */
-        private const val ACCENT = 0xFF0E97AD.toInt()
+        const val ACCENT = 0xFF0E97AD.toInt()
 
         /** The running service, for IndexingForegroundModule. Main thread only. */
         @Volatile
@@ -80,6 +94,58 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
         /** The last note JS asked for, so a start and every update show it. */
         @Volatile
         var note: ForegroundNote = ForegroundNote.FALLBACK
+
+        /**
+         * Starts the service to carry on with work that was cut short, from
+         * Android's side (a phone restart, the charging-time job, the note).
+         * The caller checks IndexingWork.shouldResume first. False when
+         * Android refused the start.
+         */
+        fun resume(context: Context, why: String): Boolean {
+            if (instance?.inForeground == true) return true
+            return try {
+                val intent = Intent(context, IndexingForegroundService::class.java)
+                    .setAction(ACTION_RESUME)
+                    .putExtra(EXTRA_WHY, why)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+                true
+            } catch (e: Exception) {
+                // Android 12+: ForegroundServiceStartNotAllowedException.
+                Log.w(TAG, "Android did not let indexing carry on ($why)", e)
+                false
+            }
+        }
+
+        /**
+         * MainActivity.onResume: the app was opened from the "Tap to keep
+         * reading" note, so the work starts again at once. On screen, Android
+         * allows the start, and Android 15's daily clock has started over.
+         */
+        fun resumeIfAsked(activity: Activity) {
+            val intent = activity.intent ?: return
+            if (!intent.getBooleanExtra(KeepReadingNote.EXTRA_KEEP_READING, false)) return
+            intent.removeExtra(KeepReadingNote.EXTRA_KEEP_READING)
+            // Reopened from Recents, the old intent comes back with the extra: not a new tap.
+            if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return
+            if (IndexingWork.shouldResume(activity)) resume(activity, "tap on the note")
+        }
+
+        /** Low importance: in the shade and the status bar, never a sound, a buzz or a pop-up. Android 8+. */
+        fun ensureChannel(context: Context, name: String) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+            val channel = NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false)
+                enableVibration(false)
+                enableLights(false)
+                setSound(null, null)
+            }
+            // An existing channel keeps its settings; only its name follows the app's language.
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -104,17 +170,40 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
         lastStartId = startId
         if (intent?.action == ACTION_PAUSE) {
             // The Pause button: JS pauses the queue and ends its task, which stops the service.
+            // Nothing comes back by itself until the person opens the app (IndexingWork).
+            IndexingWork.setPausedByPerson(this, true)
             tellJs("pause")
             handler.postDelayed({ stopNow() }, PAUSE_GRACE_MS)
             if (!inForeground) stopNow()
             return START_NOT_STICKY
         }
-        // ACTION_START, from JS while the app is on screen: into the foreground first,
-        // since Android stops an app whose service was started this way and doesn't.
+        // ACTION_RESUME: work cut short carries on, started from Android's side. No intent:
+        // Android starting this sticky service again after it closed the app.
+        val resuming = intent == null || intent.action == ACTION_RESUME
+        if (resuming && !inForeground) {
+            val why = intent?.getStringExtra(EXTRA_WHY) ?: "restarted by Android"
+            if (!IndexingWork.shouldResume(this)) {
+                Log.i(TAG, "Nothing to carry on ($why)")
+                // Started with startForegroundService: Android wants the foreground before a stop.
+                if (intent != null) goForeground()
+                stopNow()
+                return START_NOT_STICKY
+            }
+            Log.i(TAG, "Carrying on with indexing ($why)")
+            // No word from JS in this process yet: the saved words, in the app's language.
+            if (note === ForegroundNote.FALLBACK) note = IndexingWork.texts(this).startNote()
+        }
+        // JS starts the service only with work in the queue; a resume carries on with work left.
+        IndexingWork.setLeft(this, true)
+        // Into the foreground first, since Android stops an app whose service was started
+        // with startForegroundService and doesn't.
         if (!goForeground()) return START_NOT_STICKY
+        KeepReadingNote.cancel(this)
         setAwake(true)
-        keepJsRunning()
-        return START_NOT_STICKY
+        keepJsRunning(resuming)
+        // Sticky: if Android closes the app, it starts this service again later (onStartCommand
+        // without an intent), and the work carries on, or the note is left.
+        return START_STICKY
     }
 
     /** Shows `note`. True when the service runs in the foreground. */
@@ -135,9 +224,11 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
             stopped = false
             true
         } catch (e: Exception) {
-            // Not allowed now (Android 12+ in the background; Android 15 once the day's time is used up).
+            // Not allowed now (Android 12+ in the background, as when Android restarts the service;
+            // Android 15 once the day's time is used up): the person can carry on with one tap.
             Log.w(TAG, "Android did not let indexing run in the foreground", e)
             tellJs("refused")
+            KeepReadingNote.offer(this)
             stopNow()
             false
         }
@@ -197,6 +288,9 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
      */
     override fun onTimeout(startId: Int, fgsType: Int) {
         Log.i(TAG, "Android's daily time for background work is used up: indexing waits for the app or the charger")
+        IndexingWork.noteTimedOut(this)
+        // One tap opens the app, which starts Android's clock over and the work again.
+        KeepReadingNote.offer(this)
         tellJs("timeout")
         stopNow(always = true)
     }
@@ -214,7 +308,8 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
 
     // ─── The headless task that keeps JS timers firing ──────────────────────
 
-    private fun keepJsRunning() {
+    /** `resume`: started from Android's side, so JS picks the work up again itself (runKeepAliveTask). */
+    private fun keepJsRunning(resume: Boolean) {
         if (taskId != null) return
         val host = (application as ReactApplication).reactHost
         if (host == null) {
@@ -224,19 +319,20 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
         }
         val current = host.currentReactContext
         if (current != null) {
-            startTask(current)
+            startTask(current, resume)
         } else {
+            // No app screen in this process (a restart): React Native starts without one.
             host.addReactInstanceEventListener(object : ReactInstanceEventListener {
                 override fun onReactContextInitialized(context: ReactContext) {
                     host.removeReactInstanceEventListener(this)
-                    startTask(context)
+                    startTask(context, resume)
                 }
             })
             host.start()
         }
     }
 
-    private fun startTask(context: ReactContext) {
+    private fun startTask(context: ReactContext, resume: Boolean) {
         UiThreadUtil.runOnUiThread {
             if (stopped || taskId != null) return@runOnUiThread
             try {
@@ -245,7 +341,8 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
                 reactContext = context
                 // Allowed in the foreground: the person is in the app when it starts.
                 // No time limit: it ends when the queue has no more work.
-                taskId = tasks.startTask(HeadlessJsTaskConfig(TASK_KEY, Arguments.createMap(), 0, true))
+                val data = Arguments.createMap().apply { putBoolean("resume", resume) }
+                taskId = tasks.startTask(HeadlessJsTaskConfig(TASK_KEY, data, 0, true))
             } catch (e: Exception) {
                 Log.w(TAG, "Could not keep JS running", e)
                 stopNow()
@@ -293,7 +390,7 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
 
     private fun buildNotification(n: ForegroundNote): Notification {
         val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            ensureChannel(n.channel)
+            ensureChannel(this, n.channel)
             Notification.Builder(this, CHANNEL_ID)
         } else {
             @Suppress("DEPRECATION")
@@ -313,19 +410,6 @@ class IndexingForegroundService : Service(), HeadlessJsTaskEventListener {
         openAppIntent()?.let { builder.setContentIntent(it) }
         n.bar()?.let { (max, done, noEnd) -> builder.setProgress(max, done, noEnd) }
         return builder.build()
-    }
-
-    /** Low importance: in the shade and the status bar, never a sound, a buzz or a pop-up. */
-    private fun ensureChannel(name: String) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val channel = NotificationChannel(CHANNEL_ID, name, NotificationManager.IMPORTANCE_LOW).apply {
-            setShowBadge(false)
-            enableVibration(false)
-            enableLights(false)
-            setSound(null, null)
-        }
-        // An existing channel keeps its settings; only its name follows the app's language.
-        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
     }
 
     private fun openAppIntent(): PendingIntent? {

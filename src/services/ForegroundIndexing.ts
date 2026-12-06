@@ -30,6 +30,15 @@
  *   on when the person opens the app, which also resets Android's clock.
  * - When Android refuses a start, no new try for RETRY_AFTER_MS or until the
  *   app is opened again.
+ * - Work cut short comes back by itself (plan step 4, CarryOn.kt): Android
+ *   starts the service again after closing the app, after the phone restarts
+ *   or the app is updated, or from the charging-time job, and runs the task
+ *   with `resume`. Then this side may never have seen the app's screen: the
+ *   task starts watching, takes the running service as its own, and queues
+ *   the work again (`resumeIndexingWork`, the charging job's list without its
+ *   time limit). Where Android doesn't allow the start, native leaves the
+ *   "Tap to keep reading" note; its words come from here (`saveTexts`, on
+ *   every app open), in the app's language.
  *
  * `watchForegroundIndexing()` is called from App's mount effect. It never
  * stops watching: the queue (and the service) outlive the app's screen.
@@ -39,6 +48,7 @@ import { getReadyCounts, type ReadyCounts } from '../database';
 import { tNow } from '../i18n/current';
 import { AppLogger } from '../utils/AppLogger';
 import { getGalleryTotalCount } from '../utils/GallerySync';
+import { prepareForWork, resumeIndexingWork } from './BackgroundIndexingTask';
 import { WAIT_TEXT, devicePauseReason, refreshDeviceState, subscribeDevicePause, type PauseReason } from './DeviceGate';
 import { IndexingService, type IndexingSnapshot, type JobKind } from './IndexingService';
 import { noteTimeout } from './RunLog';
@@ -79,11 +89,32 @@ export type ForegroundEvent = 'pause' | 'timeout' | 'refused' | 'stopped';
 /** What the note is about; a change shows within URGENT_UPDATE_MS. */
 export type NoteStage = 'photos' | 'papers' | 'finishing' | `wait-${PauseReason}`;
 
+/**
+ * The words native shows before this side has said anything in a process (a
+ * restart of the phone or of the service), and in the "Tap to keep reading"
+ * note; CarryOnTexts in CarryOn.kt.
+ */
+export interface CarryOnTexts {
+  channel: string;
+  title: string;
+  pause: string;
+  keepTitle: string;
+  keepText: string;
+}
+
+/** What native passes the keep-alive task. */
+export interface KeepAliveData {
+  /** Started from Android's side (a restart, the charging job, the note): pick the work up again. */
+  resume?: boolean;
+}
+
 interface ForegroundModule {
   start(note: ForegroundNote): Promise<boolean>;
   update(note: ForegroundNote): void;
   setAwake(awake: boolean): void;
   stop(): void;
+  setTexts(texts: CarryOnTexts): void;
+  setWorkLeft(left: boolean): void;
 }
 
 const GALLERY_JOBS: ReadonlySet<JobKind> = new Set<JobKind>(['gallery-quick', 'gallery-quick-background', 'gallery-deep']);
@@ -141,6 +172,15 @@ export const noteFor = (
   return { ...base, text: tNow('notify.finishing'), max: 0, done: 0 };
 };
 
+/** Pure: the words native keeps for when this side isn't running, in the app's language. */
+export const carryOnTexts = (): CarryOnTexts => ({
+  channel: tNow('notify.channel'),
+  title: tNow('progress.photosTitle'),
+  pause: tNow('progress.pause'),
+  keepTitle: tNow('notify.keepTitle'),
+  keepText: tNow('notify.keepText'),
+});
+
 type Timer = ReturnType<typeof setTimeout>;
 
 interface State {
@@ -170,6 +210,16 @@ interface State {
   awakeTimer: ReturnType<typeof setInterval> | null;
   /** The running keep-alive task: resolving it ends the task, and the service with it. */
   task: (() => void) | null;
+  /** A resume (started from Android's side) is queueing its work: the empty queue isn't the end yet. */
+  resuming: boolean;
+  /** The queue had work since it was last found empty for IDLE_GRACE_MS (native knows: work left). */
+  hadWork: boolean;
+  /**
+   * The queue last ran dry with the app on screen. Only then does it mean
+   * done or paused by the person; in the background without the service it
+   * is the charging job's time running out, which says what is left itself.
+   */
+  emptiedInApp: boolean;
   /** Counts Android's refusals, so one that arrives while a start is still answering isn't missed. */
   refusals: number;
   unsubscribe: Array<() => void>;
@@ -193,6 +243,9 @@ const fresh = (): State => ({
   idleTimer: null,
   awakeTimer: null,
   task: null,
+  resuming: false,
+  hadWork: false,
+  emptiedInApp: false,
   refusals: 0,
   unsubscribe: [],
 });
@@ -240,6 +293,27 @@ const finishTask = () => {
 
 const canStart = (): boolean =>
   native() !== undefined && !state.on && !state.starting && !state.pausedByPerson && Date.now() >= state.quietUntil;
+
+/**
+ * Tells native whether the queue has work: if the app is closed before it
+ * runs out, that work was cut short and comes back by itself (CarryOn.kt).
+ */
+const tellWorkLeft = (left: boolean) => {
+  try {
+    native()?.setWorkLeft(left);
+  } catch (e) {
+    AppLogger.warn('ForegroundIndexing', 'Could not note the work left', e);
+  }
+};
+
+/** Gives native the words in the app's language (it keeps them for restarts and the note). */
+const saveTexts = () => {
+  try {
+    native()?.setTexts(carryOnTexts());
+  } catch (e) {
+    AppLogger.warn('ForegroundIndexing', 'Could not save the notification words', e);
+  }
+};
 
 // ─── The notification ───────────────────────────────────────────────────────
 
@@ -311,6 +385,11 @@ const tryStart = async () => {
     return;
   }
   AppLogger.info('ForegroundIndexing', 'Indexing goes on in the background, with a quiet notification');
+  await serviceOn();
+};
+
+/** The service runs (started here, or by Android for a resume): wake lock, counts, notes, the end. */
+const serviceOn = async () => {
   keepAwake();
   if (state.awakeTimer) clearInterval(state.awakeTimer);
   state.awakeTimer = setInterval(keepAwake, AWAKE_EVERY_MS);
@@ -339,9 +418,14 @@ const scheduleIdleCheck = () => {
   if (state.idleTimer) return;
   state.idleTimer = setTimeout(() => {
     state.idleTimer = null;
-    if (isBusy(IndexingService.getSnapshot())) return;
+    // A resume still queueing its work checks again when it has (resumeWork).
+    if (isBusy(IndexingService.getSnapshot()) || state.resuming) return;
+    const hadWork = state.hadWork;
+    state.hadWork = false;
     finishTask();
+    // Done, or paused: nothing to come back to (stop() says so too).
     if (state.on) native()?.stop();
+    else if (hadWork && state.emptiedInApp) tellWorkLeft(false);
   }, IDLE_GRACE_MS);
 };
 
@@ -369,6 +453,10 @@ const onQueue = (snapshot: IndexingSnapshot) => {
   if (isBusy(snapshot)) {
     clearTimer('idleTimer');
     if (state.busySince === null) state.busySince = Date.now();
+    if (!state.hadWork) {
+      state.hadWork = true;
+      tellWorkLeft(true);
+    }
     // Photos are being read: counted while the start timer runs, so the first note can say "of 7,800".
     const photosJob = jobOf(snapshot);
     if (state.photoTotal === null && photosJob !== null && GALLERY_JOBS.has(photosJob) && state.countedFor !== state.busySince) {
@@ -379,8 +467,9 @@ const onQueue = (snapshot: IndexingSnapshot) => {
     else planStart();
   } else {
     state.busySince = null;
+    state.emptiedInApp = AppState.currentState === 'active';
     clearTimer('startTimer');
-    if (state.on || state.task) scheduleIdleCheck();
+    if (state.on || state.task || state.hadWork) scheduleIdleCheck();
   }
 };
 
@@ -396,6 +485,7 @@ const onAppState = (next: AppStateStatus) => {
     // The person is back: a Pause from the notification, a refusal or the day's limit no longer hold.
     state.pausedByPerson = false;
     state.quietUntil = 0;
+    saveTexts(); // the language may have changed
     if (isBusy(IndexingService.getSnapshot())) planStart();
   } else if (next === 'background') {
     clearTimer('startTimer');
@@ -450,17 +540,60 @@ export const watchForegroundIndexing = (): void => {
     () => app.remove(),
     () => events.remove(),
   ];
+  saveTexts();
   onQueue(IndexingService.getSnapshot());
+};
+
+/**
+ * Android started the service by itself (CarryOn.kt): it's this side's now,
+ * with its notes, wake lock and end.
+ */
+const adoptService = () => {
+  clearTimer('startTimer');
+  if (state.on) return;
+  state.on = true;
+  state.lastNote = null; // native shows the saved words without counts: the first note goes at once
+  AppLogger.info('ForegroundIndexing', 'Android started indexing again by itself');
+  serviceOn().catch(e => AppLogger.warn('ForegroundIndexing', 'Could not take over the service', e));
+};
+
+/**
+ * Queues the work again, as the charging job does (photos from their saved
+ * place, deleted files, search keys, photo-search vectors), without its time
+ * limit. Until that is queued, an empty queue isn't the end.
+ */
+const resumeWork = () => {
+  if (state.resuming) return;
+  state.resuming = true;
+  resumeIndexingWork()
+    .then(outcome => AppLogger.info('ForegroundIndexing', `Picked-up work: ${outcome}`))
+    .catch(e => AppLogger.warn('ForegroundIndexing', 'Could not pick the work up again', e))
+    .finally(() => {
+      state.resuming = false;
+      if ((state.on || state.task) && !isBusy(IndexingService.getSnapshot())) scheduleIdleCheck();
+    });
 };
 
 /**
  * The headless task IndexingForegroundService runs: while it runs, JS
  * timers fire with the app in the background. Ends when the queue has been
- * empty for IDLE_GRACE_MS, or when the service stops.
+ * empty for IDLE_GRACE_MS, or when the service stops. With `resume` (started
+ * from Android's side), it first picks the work up again.
  */
-export const runKeepAliveTask = (): Promise<void> =>
+export const runKeepAliveTask = (data?: KeepAliveData): Promise<void> =>
   new Promise<void>(resolve => {
     finishTask();
+    if (data?.resume && native()) {
+      // Maybe no app screen ran in this process: the database, watching, the service, the work.
+      try {
+        prepareForWork();
+      } catch (e) {
+        AppLogger.warn('ForegroundIndexing', 'Could not open the database', e);
+      }
+      watchForegroundIndexing();
+      adoptService();
+      resumeWork();
+    }
     if (!state.watching) {
       // Nothing watches the queue (the app never opened in this process): nothing to keep alive.
       resolve();

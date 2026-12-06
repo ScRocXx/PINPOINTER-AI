@@ -2,10 +2,13 @@
  * Tests for the background indexing headless task and its scheduler wrapper.
  * IndexingService is mocked; the task's job is to check permission, open the
  * database, run deep sync, drop deleted files, backfill, and stop on time or on request.
+ * Then it tells native what is left (IndexingForeground from jest.setup.js).
  */
-import { DeviceEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
+import { AppState, DeviceEventEmitter, NativeModules, PermissionsAndroid, Platform } from 'react-native';
 import {
   STOP_EVENT,
+  prepareForWork,
+  resumeIndexingWork,
   runBackgroundIndexing,
   scheduleBackgroundIndexing,
 } from '../BackgroundIndexingTask';
@@ -162,6 +165,109 @@ describe('runBackgroundIndexing', () => {
     setPlatform('ios');
     await expect(runBackgroundIndexing()).resolves.toBe('not-android');
     expect(deep).not.toHaveBeenCalled();
+  });
+});
+
+describe('what is left after a charging run (the ways back into indexing)', () => {
+  const carryOn = NativeModules.IndexingForeground as { setWorkLeft: jest.Mock; offerKeepReading: jest.Mock };
+  const app = AppState as unknown as { currentState: unknown };
+  let originalState: unknown;
+
+  beforeEach(() => {
+    originalState = app.currentState;
+    app.currentState = 'background';
+  });
+  afterEach(() => {
+    app.currentState = originalState;
+  });
+
+  /** A run whose photo pass the time limit cuts short. */
+  const cutShort = async () => {
+    jest.useFakeTimers();
+    let finish!: (v: unknown) => void;
+    deep.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const run = runBackgroundIndexing({ budgetMs: 5000 });
+    await jest.advanceTimersByTimeAsync(5000);
+    finish({ processed: 4, wasCancelled: true });
+    return run;
+  };
+
+  test('everything done: nothing is left to carry on', async () => {
+    await expect(runBackgroundIndexing({ budgetMs: 1000 })).resolves.toBe('finished');
+    expect(carryOn.setWorkLeft).toHaveBeenCalledTimes(1);
+    expect(carryOn.setWorkLeft).toHaveBeenCalledWith(false);
+    expect(carryOn.offerKeepReading).not.toHaveBeenCalled();
+  });
+
+  test('photos still unread when the minutes run out: the "Tap to keep reading" note', async () => {
+    await expect(cutShort()).resolves.toBe('stopped');
+    expect(carryOn.offerKeepReading).toHaveBeenCalledTimes(1);
+    expect(carryOn.setWorkLeft).not.toHaveBeenCalled();
+  });
+
+  test('no note while the app is open: the work carries on there', async () => {
+    app.currentState = 'active';
+    await expect(cutShort()).resolves.toBe('stopped');
+    expect(carryOn.offerKeepReading).not.toHaveBeenCalled();
+  });
+
+  test('only the tidying cut short (every photo read): no note', async () => {
+    prune.mockImplementation(async () => {
+      DeviceEventEmitter.emit(STOP_EVENT);
+      return 0;
+    });
+    await expect(runBackgroundIndexing({ budgetMs: 60_000 })).resolves.toBe('stopped');
+    expect(carryOn.offerKeepReading).not.toHaveBeenCalled();
+    expect(carryOn.setWorkLeft).not.toHaveBeenCalled();
+  });
+
+  test('no photos allowed any more: nothing to carry on', async () => {
+    checkSpy.mockResolvedValue(false);
+    await expect(runBackgroundIndexing()).resolves.toBe('no-permission');
+    expect(carryOn.setWorkLeft).toHaveBeenCalledWith(false);
+  });
+
+  test('a failed run leaves things as they were', async () => {
+    deep.mockRejectedValue(new Error('camera roll gone'));
+    await expect(runBackgroundIndexing()).resolves.toBe('failed');
+    expect(carryOn.setWorkLeft).not.toHaveBeenCalled();
+    expect(carryOn.offerKeepReading).not.toHaveBeenCalled();
+  });
+});
+
+describe('resumeIndexingWork (the indexing service, started by Android)', () => {
+  test('runs the same list with no time limit, and the charging job\'s stop is not its own', async () => {
+    jest.useFakeTimers();
+    let finish!: (v: unknown) => void;
+    deep.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+
+    const run = resumeIndexingWork();
+    await jest.advanceTimersByTimeAsync(60 * 60_000);
+    DeviceEventEmitter.emit(STOP_EVENT);
+    expect(pause).not.toHaveBeenCalled();
+
+    finish({ processed: 4000, wasCancelled: false });
+    await expect(run).resolves.toBe('finished');
+    expect(setupDatabase).toHaveBeenCalled();
+    expect(deep).toHaveBeenCalledWith(undefined, 'cursor_40');
+    expect(prune).toHaveBeenCalledTimes(1);
+    expect(rekey).toHaveBeenCalledTimes(1);
+    expect(backfill).toHaveBeenCalledTimes(1);
+    // The service says when its queue runs dry; this doesn't.
+    expect((NativeModules.IndexingForeground as { setWorkLeft: jest.Mock }).setWorkLeft).not.toHaveBeenCalled();
+  });
+
+  test('a pause ends it', async () => {
+    deep.mockResolvedValue({ processed: 10, wasCancelled: true });
+    await expect(resumeIndexingWork()).resolves.toBe('stopped');
+    expect(prune).not.toHaveBeenCalled();
+  });
+});
+
+describe('prepareForWork', () => {
+  test("opens the database, as the app's mount effect would", () => {
+    prepareForWork();
+    expect(setupDatabase).toHaveBeenCalledTimes(1);
   });
 });
 
