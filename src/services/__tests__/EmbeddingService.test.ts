@@ -184,13 +184,14 @@ describe('the image model takes turns with the photo readers', () => {
   });
 
   it('frees the readers before the first vector after reading, and not again for the rest of the round', async () => {
-    await memory.claimModels('reader'); // photos were just read
+    await memory.claimModels('labels'); // a round's photos were just read; the labeler was last
 
     const first = await svc.encodeImage('file:///a.jpg');
     await svc.encodeImage('file:///b.jpg');
 
     expect(first).toBeInstanceOf(Float32Array);
     expect(release).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledWith(['labels']);
     expect(release.mock.invocationCallOrder[0]).toBeLessThan(encodeImage().mock.invocationCallOrder[0]);
     expect(encodeImage()).toHaveBeenCalledTimes(2);
   });

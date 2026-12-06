@@ -100,7 +100,7 @@ node device/bench.js build       # release APK with the bench switch on (put bac
 node device/bench.js install
 node device/bench.js all         # check → push → grant → index → search → score
 node device/bench.js clean       # take the test files off the phone afterwards (a bench build also drops them from its index)
-node device/bench.js memory --voice   # memory per model: rest, readers, CLIP image model, voice, each freed in turn
+node device/bench.js memory --voice   # memory per model: each reader alone, a smaller photo size, indexing's round, CLIP, voice, each freed in turn
 ```
 
 Results: `out/device/results.report.md` (the final list, words + CLIP) and
@@ -109,13 +109,18 @@ Results: `out/device/results.report.md` (the final list, words + CLIP) and
 `index-done.json` (times and counts) and `device.json`.
 
 **Memory per model (`memory`):** the app pauses indexing, then reads the newest
-60 photos (`--photos N`), frees the readers, makes the same photos' CLIP
-vectors, frees the image model and, with `--voice`, loads and frees the English
-speech model, resting 20 s between phases. The laptop samples `dumpsys meminfo`
-every 2 s: `memory-monitor.jsonl` (every sample, with its phase) and
-`memory.json` (peak and median per phase), and prints the peak against the
-350 MB target. Nothing is written to the index. Leave the phone alone while it
-runs; it takes a few minutes.
+60 photos (`--photos N`) with each photo reader alone (`latin`, `devanagari`,
+`labels`, the labeler on small copies as indexing uses it), with the Latin
+reader at a smaller size (`latin-1024`; `--side N` picks the size, `--side 0`
+skips it), then as indexing reads them (`reader`: a round, one model at a time),
+then makes the same photos' CLIP vectors (`clip`) and, with `--voice`, loads the
+English speech model (`voice`). After each phase everything is freed (a release
+waits for ML Kit to unload and collects the garbage) and the app rests 20 s
+(`<phase>-off`). The laptop samples `dumpsys meminfo` every 2 s:
+`memory-monitor.jsonl` (every sample, with its phase) and `memory.json` (per
+phase: peak and median PSS, native heap peak and median, Java heap peak), and
+prints the peak against the 350 MB target. Nothing is written to the index.
+Leave the phone alone while it runs; it takes about 10 minutes.
 
 How the phone side works: `src/bench/BenchRunner.ts` runs only in a build where
 `src/bench/benchFlag.ts` says `BENCH_BUILD = true` (false in git; `bench.js

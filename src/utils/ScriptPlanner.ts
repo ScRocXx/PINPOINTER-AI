@@ -52,6 +52,14 @@ export const planFor = (stats: ScriptStats): ScriptPlan => {
     return { scripts: ['latin'], fallbackScript: 'devanagari', fallbackBelowChars: FEW_LATIN_CHARS };
 };
 
+/**
+ * The plans for the next `count` photos, planned together (a round read one
+ * model at a time: VisionPipeline.readRound): as `planFor` photo by photo,
+ * with the counts as they stand before the round. Pure.
+ */
+export const plansFor = (stats: ScriptStats, count: number): ScriptPlan[] =>
+    Array.from({ length: count }, (_, i) => planFor({ ...stats, planned: stats.planned + i }));
+
 const DEVANAGARI = /[ऀ-ॿ]/;
 
 /** The counts after one photo. Pure. */
@@ -83,6 +91,9 @@ const load = async (): Promise<ScriptStats> => {
 
 /** The plan for the next photo. */
 export const nextPlan = async (): Promise<ScriptPlan> => planFor(await load());
+
+/** The plans for the next `count` photos, read as a round. */
+export const nextPlans = async (count: number): Promise<ScriptPlan[]> => plansFor(await load(), count);
 
 /** Records what the photo's Devanagari pass found (null when it didn't run). */
 export const recordResult = async (devanagariText: string | null): Promise<void> => {

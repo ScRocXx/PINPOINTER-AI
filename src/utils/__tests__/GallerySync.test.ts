@@ -4,11 +4,13 @@
  * Covers performQuickSync (foreground + fire-and-forget background phase),
  * performFullGallerySync (batched deep sync with cursor resume), the
  * per-photo steps (readPhoto reads the words, makeVectors makes the CLIP
- * vectors in rounds, so the readers and the image model take turns in
- * memory), the gates every loop waits at, and the cursor / limit helpers.
+ * vectors), the rounds the loops work in (words one model at a time, then
+ * vectors, so the readers and the image model take turns in memory), the
+ * gates every loop waits at, and the cursor / limit helpers.
  *
  * Fakes: timers (the engine sleeps 200–500ms between batches), CameraRoll,
- * AsyncStorage, VisionPipeline.analyzeImage, EmbeddingService.encodeImage
+ * AsyncStorage, VisionPipeline (readRound reads photo by photo with a fake
+ * analyzeImage, as it does without the native reader), EmbeddingService.encodeImage
  * (returns null, "no CLIP models", unless a test gives it a vector), and the
  * real in-memory op-sqlite mock behind src/database/*.
  */
@@ -17,6 +19,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeModules } from 'react-native';
 
 import {
+  FIRST_ROUND,
   performQuickSync,
   performFullGallerySync,
   loadSavedCursor,
@@ -27,7 +30,7 @@ import {
   makeVectors,
   __resetEncoderProven,
   QUICK_SYNC_LIMIT,
-  VECTOR_ROUND,
+  PHOTO_ROUND,
 } from '../GallerySync';
 import { analyzeImage } from '../VisionPipeline';
 import { encodeImage } from '../../services/EmbeddingService';
@@ -51,9 +54,30 @@ import { AppLogger } from '../AppLogger';
 import { QUIET_AFTER_MS, __resetInteractionGate, noteInteraction } from '../../services/InteractionGate';
 import { LOW_MEMORY_PAUSE_MS, __resetModelMemory, holdForSpeech, noteMemoryLow } from '../../services/ModelMemory';
 
-jest.mock('../VisionPipeline', () => ({
-  analyzeImage: jest.fn(),
-}));
+// readRound as it works without the native PhotoReader: photo by photo with
+// analyzeImage (VisionPipeline.test.ts covers its passes, one model at a time).
+jest.mock('../VisionPipeline', () => {
+  const analyze = jest.fn();
+  return {
+    analyzeImage: analyze,
+    readRound: jest.fn(async (
+      uris: string[],
+      onRead: (uri: string, result: unknown) => void,
+      turn: () => Promise<boolean> = async () => true,
+    ) => {
+      for (const uri of uris) {
+        if (!(await turn())) return;
+        let result: unknown;
+        try {
+          result = await analyze(uri);
+        } catch (e) {
+          result = e instanceof Error ? e : new Error(String(e));
+        }
+        onRead(uri, result);
+      }
+    }),
+  };
+});
 
 jest.mock('../../services/EmbeddingService', () => ({
   encodeImage: jest.fn(),
@@ -825,9 +849,9 @@ describe('backfillEmbeddings', () => {
   });
 });
 
-// ─── vector rounds ──────────────────────────────────────────────────────────
+// ─── photo rounds ───────────────────────────────────────────────────────────
 
-describe('vector rounds: the photo readers and the image model take turns', () => {
+describe('photo rounds: the photo readers and the image model take turns', () => {
   const vec = () => new Float32Array(512).fill(0.03);
 
   test('quick sync reads every photo first, then makes their vectors', async () => {
@@ -844,22 +868,28 @@ describe('vector rounds: the photo readers and the image model take turns', () =
     expect([0, 1, 2, 3, 4].every((i) => getFileState(uriFor(i))?.embed_status === 'done')).toBe(true);
   });
 
-  test(`deep sync makes the vectors every ${VECTOR_ROUND} photos read, and the rest at the end`, async () => {
+  test(`deep sync works in rounds of ${FIRST_ROUND}, then ${PHOTO_ROUND}: each round's words, then its vectors`, async () => {
     encodeImageMock.mockResolvedValue(vec());
-    mockGallery(VECTOR_ROUND + 10);
+    mockGallery(FIRST_ROUND + PHOTO_ROUND + 5);
 
     await runFullSync(jest.fn());
 
-    expect(encodeImageMock).toHaveBeenCalledTimes(VECTOR_ROUND + 10);
-    // the first round starts after its last photo is read, and ends before the next photo is
-    expect(callOrder(encodeImageMock, uriFor(0))).toBeGreaterThan(callOrder(analyzeImageMock, uriFor(VECTOR_ROUND - 1)));
-    expect(callOrder(encodeImageMock, uriFor(VECTOR_ROUND - 1))).toBeLessThan(callOrder(analyzeImageMock, uriFor(VECTOR_ROUND)));
-    // the last photos get theirs at the end
-    expect(callOrder(encodeImageMock, uriFor(VECTOR_ROUND))).toBeGreaterThan(callOrder(analyzeImageMock, uriFor(VECTOR_ROUND + 9)));
-    expect(getEmbeddingCount()).toBe(VECTOR_ROUND + 10);
+    expect(encodeImageMock).toHaveBeenCalledTimes(FIRST_ROUND + PHOTO_ROUND + 5);
+    const read = (i: number) => callOrder(analyzeImageMock, uriFor(i));
+    const encoded = (i: number) => callOrder(encodeImageMock, uriFor(i));
+    // A small first round, so the first photos are ready soon.
+    expect(encoded(0)).toBeGreaterThan(read(FIRST_ROUND - 1));
+    expect(encoded(FIRST_ROUND - 1)).toBeLessThan(read(FIRST_ROUND));
+    // Then full rounds: a round's vectors start after its last photo is read, and end before the next photo is.
+    const last = FIRST_ROUND + PHOTO_ROUND - 1;
+    expect(encoded(FIRST_ROUND)).toBeGreaterThan(read(last));
+    expect(encoded(last)).toBeLessThan(read(last + 1));
+    // The last photos get theirs at the end.
+    expect(encoded(last + 1)).toBeGreaterThan(read(last + 5));
+    expect(getEmbeddingCount()).toBe(FIRST_ROUND + PHOTO_ROUND + 5);
   });
 
-  test('a stopped deep sync leaves the vectors of its round to the backfill', async () => {
+  test('a stopped deep sync leaves the words it did not read pending, the vectors of its round to the backfill, and resumes before them', async () => {
     encodeImageMock.mockResolvedValue(vec());
     mockGallery(20);
     const cancelRef = { current: false };
@@ -867,22 +897,26 @@ describe('vector rounds: the photo readers and the image model take turns', () =
       if (count >= 15) cancelRef.current = true;
     });
 
-    await runFullSync(onProgress, cancelRef);
+    const result = await runFullSync(onProgress, cancelRef);
 
-    expect(encodeImageMock).not.toHaveBeenCalled();
-    expect(getFileState(uriFor(0))).toMatchObject({ ocr_status: 'done', embed_status: 'pending' });
+    expect(result).toEqual({ processed: 15, wasCancelled: true });
+    expect(encodeImageMock).toHaveBeenCalledTimes(FIRST_ROUND); // the first round finished
+    expect(getFileState(uriFor(12))).toMatchObject({ ocr_status: 'done', embed_status: 'pending' });
+    expect(getFileState(uriFor(17))?.ocr_status).toBe('pending');
+    // Resumes where the unfinished round began, so photos 15-19 are not skipped.
+    expect(await loadSavedCursor()).toBe(`cursor_${FIRST_ROUND}`);
     const p = backfillEmbeddings();
     await jest.advanceTimersByTimeAsync(60_000);
-    expect(await p).toBe(15);
+    expect(await p).toBe(5);
   });
 
   test('without the image model, a round gives up after 5 tries and later rounds leave vectors to the backfill', async () => {
-    mockGallery(VECTOR_ROUND + 10); // encodeImage returns null: no CLIP models
+    mockGallery(PHOTO_ROUND + 10); // encodeImage returns null: no CLIP models
 
     const result = await runFullSync(jest.fn());
 
-    expect(result).toEqual({ processed: VECTOR_ROUND + 10, wasCancelled: false });
-    expect(getIndexedCount()).toBe(VECTOR_ROUND + 10);
+    expect(result).toEqual({ processed: PHOTO_ROUND + 10, wasCancelled: false });
+    expect(getIndexedCount()).toBe(PHOTO_ROUND + 10);
     expect(encodeImageMock).toHaveBeenCalledTimes(5);
     expect(getFileState(uriFor(0))).toMatchObject({ embed_status: 'pending', attempts: 0 });
   });
