@@ -2,7 +2,9 @@ package com.pinpointer.app
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import android.os.Process
 import android.util.Log
 import com.facebook.react.bridge.Arguments
@@ -106,18 +108,59 @@ class PhotoReaderModule(reactContext: ReactApplicationContext) : ReactContextBas
             FileInputStream(uri.removePrefix("file://"))
         }
 
+    /** A decoded photo; `upright` when the decoder already turned it (ImageDecoder applies EXIF orientation). */
+    private class Decoded(val bitmap: Bitmap, val upright: Boolean)
+
     /** One decode, at most `maxSide` on the longer side. */
-    private fun decode(uri: String, maxSide: Int): Bitmap? {
+    private fun decode(uri: String, maxSide: Int): Decoded? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         val w = bounds.outWidth
         val h = bounds.outHeight
-        if (w <= 0 || h <= 0) return null
+        if (w <= 0 || h <= 0) return decodeOther(uri, maxSide)?.let { Decoded(it, upright = true) }
         var sample = 1
         while (max(w, h) / (sample * 2) >= maxSide) sample *= 2
         val decoded = open(uri)?.use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
-        } ?: return null
+        } ?: return decodeOther(uri, maxSide)?.let { Decoded(it, upright = true) }
+        return Decoded(fitWithin(decoded, maxSide), upright = false)
+    }
+
+    /**
+     * A photo BitmapFactory can't read (some HEIF and other camera formats):
+     * Android 9+'s ImageDecoder, shrunk while decoding and already turned
+     * upright. Software pixels, since ML Kit reads them. Before, such a photo
+     * went to an old path whose ML Kit readers were never closed and stayed in
+     * memory for good.
+     */
+    private fun decodeOther(uri: String, maxSide: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return null
+        return try {
+            val source = if (uri.startsWith("content://")) {
+                ImageDecoder.createSource(reactApplicationContext.contentResolver, Uri.parse(uri))
+            } else {
+                ImageDecoder.createSource(File(uri.removePrefix("file://")))
+            }
+            val decoded = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val longest = max(info.size.width, info.size.height)
+                if (longest > maxSide) {
+                    val scale = maxSide.toFloat() / longest
+                    decoder.setTargetSize(
+                        (info.size.width * scale).roundToInt().coerceAtLeast(1),
+                        (info.size.height * scale).roundToInt().coerceAtLeast(1),
+                    )
+                }
+            }
+            fitWithin(decoded, maxSide)
+        } catch (e: Exception) {
+            Log.w(TAG, "ImageDecoder could not read the photo either", e)
+            null
+        }
+    }
+
+    /** The bitmap scaled down to at most `maxSide` on the longer side (the same one when it fits). */
+    private fun fitWithin(decoded: Bitmap, maxSide: Int): Bitmap {
         val longest = max(decoded.width, decoded.height)
         if (longest <= maxSide) return decoded
         val scale = maxSide.toFloat() / longest
@@ -179,16 +222,17 @@ class PhotoReaderModule(reactContext: ReactApplicationContext) : ReactContextBas
                 val fallbackBelow = if (options.hasKey("fallbackBelowChars")) options.getInt("fallbackBelowChars") else 0
                 val labelBelow = if (options.hasKey("labelBelowChars")) options.getInt("labelBelowChars") else 0
 
-                val image = decode(uri, maxSide)
-                if (image == null) {
+                val decoded = decode(uri, maxSide)
+                if (decoded == null) {
                     promise.reject("IMAGE_ERROR", "Could not read the image")
                     return@execute
                 }
+                val image = decoded.bitmap
                 bitmap = image
-                val rotation = ImageOrientation.rotationDegrees(reactApplicationContext, uri)
-                val upright = rotation == 90 || rotation == 270
-                val uprightWidth = if (upright) image.height else image.width
-                val uprightHeight = if (upright) image.width else image.height
+                val rotation = if (decoded.upright) 0 else ImageOrientation.rotationDegrees(reactApplicationContext, uri)
+                val sideways = rotation == 90 || rotation == 270
+                val uprightWidth = if (sideways) image.height else image.width
+                val uprightHeight = if (sideways) image.width else image.height
                 val input = InputImage.fromBitmap(image, rotation)
 
                 val results = Arguments.createArray()
