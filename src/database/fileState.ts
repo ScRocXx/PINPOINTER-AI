@@ -201,7 +201,7 @@ export const findTwin = (fingerprint: string, exceptUri: string): string | null 
 /**
  * Another file with these exact bytes that already has a vector from the
  * current model, or null. A copy read in the same round as its twin takes the
- * twin's vector instead of being encoded again (GallerySync's vector rounds).
+ * twin's vector instead of being encoded again (GallerySync's photo rounds).
  */
 export const findTwinWithVector = (fingerprint: string, exceptUri: string): string | null => {
   try {

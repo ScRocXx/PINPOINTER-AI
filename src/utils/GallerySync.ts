@@ -9,7 +9,7 @@ import { NO_TEXT } from '../database/documents';
 import { CURRENT_EMBED_MODEL } from '../database/fileState';
 import { fingerprintOf } from './Duplicates';
 import { encodeImage } from '../services/EmbeddingService';
-import { analyzeImage } from './VisionPipeline';
+import { readRound, type VisionResult } from './VisionPipeline';
 import { isQuiet, waitForQuiet } from '../services/InteractionGate';
 import { isDeviceOk, waitForDeviceOk } from '../services/DeviceGate';
 import { isMemoryFree, waitForMemory } from '../services/ModelMemory';
@@ -69,12 +69,16 @@ export interface PhotoRead {
 type CancelRef = { current: boolean };
 
 /**
- * Photos read in a row before their CLIP vectors are made. The photo readers
- * (ML Kit) and CLIP's image model take turns in memory (ModelMemory), so they
- * swap once a round, not once a photo: each swap loads a model again (about a
- * second). 50 photos are about a minute and a half of work on the test phone.
+ * Photos handled together. A round reads its photos' words one model at a
+ * time (the Latin reader, then the Devanagari one, then the labeler:
+ * VisionPipeline.readRound), then makes their CLIP vectors. Only one of those
+ * models is in memory at a time (ModelMemory), and each loads once a round,
+ * not once a photo (about a second each). 50 photos are about two minutes of
+ * work on the test phone.
  */
-export const VECTOR_ROUND = 50;
+export const PHOTO_ROUND = 50;
+/** A loop's first round is smaller, so the first photos are ready soon (the first run's "120 of 2,400"). */
+export const FIRST_ROUND = 10;
 /** A round stops when this many vectors fail before the encoder has ever worked (e.g. the CLIP models are missing). */
 const ROUND_GIVE_UP_AFTER = 5;
 
@@ -136,66 +140,135 @@ const recordEmbedding = (uri: string, docId: number, embedding: Float32Array | n
     return false;
 };
 
+/** What a first look at a photo found: done with (skipped, or a copy of one read before), or to be read. */
+type Look = { read: PhotoRead } | { toRead: ToRead };
+
+/** A photo whose words a round will read. */
+interface ToRead {
+    uri: string;
+    takenAt?: number;
+    fingerprint: string | null;
+}
+
 /**
- * Reads the words of one photo when its row in the files table says they are
- * still needed (a new or edited photo, or one that failed fewer than
- * MAX_ATTEMPTS times), and says whether the photo still needs its CLIP
- * vector. The vector itself is made later, in a round (`makeVectors`), so the
- * readers and the image model are never in memory together. The ML work
- * happens first; the DB writes then run in one short transaction with no
- * await inside, so other sync loops can't interleave.
+ * The first look at a photo, before any model: whether its row in the files
+ * table says its words are still needed (a new or edited photo, or one that
+ * failed fewer than MAX_ATTEMPTS times); if so, its fingerprint, and the words
+ * of a byte-identical copy already read when there is one.
  */
-export const readPhoto = async (uri: string, mtime?: number, takenAt?: number): Promise<PhotoRead> => {
+const lookAt = async (uri: string, mtime?: number, takenAt?: number): Promise<Look> => {
     const work = noteFileSeen(uri, 'IMAGE', mtime);
-    if (!work.ocr) return { outcome: 'skipped', needsVector: work.embed };
-
-    // A byte-identical copy of a photo already read: take its words (and vector, when current).
-    const copied = await copyFromTwin(uri, takenAt);
-    if (copied) return { outcome: 'indexed', needsVector: !copied.withVector };
-
-    let content: string;
-    let detection: 'TEXT' | 'OBJECT';
-    try {
-        const vision = await analyzeImage(uri);
-        // Only the words read; indexDocument adds the search keys (SearchKeys).
-        content = (vision.content ?? '').trim() || NO_TEXT;
-        detection = vision.detection_type as 'TEXT' | 'OBJECT';
-    } catch (e) {
-        markStageFailed(uri, 'ocr', e);
-        AppLogger.warn('GallerySync', `Failed to process ${uri}`, e);
-        return { outcome: 'failed', needsVector: false };
+    if (!work.ocr) return { read: { outcome: 'skipped', needsVector: work.embed } };
+    const fingerprint = await fingerprintOf(uri);
+    if (fingerprint) {
+        setFingerprint(uri, fingerprint);
+        // A byte-identical copy of a photo already read: take its words (and vector, when current).
+        const copied = copyFromTwin(uri, fingerprint, takenAt);
+        if (copied) return { read: { outcome: 'indexed', needsVector: !copied.withVector } };
     }
+    return { toRead: { uri, takenAt, fingerprint } };
+};
 
+/**
+ * Writes the words a round read for one photo, or notes why there are none.
+ * The DB writes run in one short transaction with no await inside, so other
+ * sync loops can't interleave. True when the words were written.
+ */
+const writeWords = (uri: string, result: VisionResult | Error, takenAt?: number): boolean => {
+    if (result instanceof Error) {
+        markStageFailed(uri, 'ocr', result);
+        AppLogger.warn('GallerySync', `Failed to process ${uri}`, result);
+        return false;
+    }
+    // Only the words read; indexDocument adds the search keys (SearchKeys).
+    const content = (result.content ?? '').trim() || NO_TEXT;
+    const detection = result.detection_type as 'TEXT' | 'OBJECT';
     beginTransaction();
     try {
         const docId = indexDocument(null, content, uri, 'IMAGE', detection, takenAt ?? null);
         if (docId == null) throw new Error('indexDocument did not write a row');
         markOcrDone(uri);
         commitTransaction();
-        return { outcome: 'indexed', needsVector: true };
+        return true;
     } catch (e) {
         rollbackTransaction();
         // Outside the rolled-back transaction, so the failure is remembered.
         markStageFailed(uri, 'ocr', e);
         AppLogger.warn('GallerySync', `Failed to save ${uri}`, e);
-        return { outcome: 'failed', needsVector: false };
+        return false;
     }
 };
 
 /**
- * When `uri` has the same bytes as a photo already read (WhatsApp keeps copies
- * in several folders), gives it that photo's words, and its vector when that
- * is from the current model, and says whether the vector came too. Otherwise
- * records its fingerprint and returns null.
+ * Reads a round's photos (VisionPipeline.readRound: one model at a time) and
+ * writes each one's words as soon as they are read. A byte-identical copy of
+ * a photo in the same round (WhatsApp keeps several, side by side in the
+ * gallery) is not read: it takes the words once its twin has them. Photos
+ * whose words were written and still need their vector are added to
+ * `toEncode`; `onDone` hears of every photo whose words are written or that
+ * failed. A stopped round leaves the photos it didn't finish pending.
  */
-const copyFromTwin = async (uri: string, takenAt?: number): Promise<{ withVector: boolean } | null> => {
-    const fingerprint = await fingerprintOf(uri);
-    if (!fingerprint) return null;
-    setFingerprint(uri, fingerprint);
+const readPhotos = async (
+    photos: readonly ToRead[],
+    toEncode: string[],
+    cancelRef?: CancelRef,
+    onDone?: (uri: string) => void,
+): Promise<void> => {
+    const readFor = new Map<string, ToRead>(); // fingerprint → the photo read for it
+    const copies = new Map<string, ToRead[]>(); // uri read → its copies in this round
+    const reading = new Map<string, ToRead>();
+    for (const photo of photos) {
+        const twin = photo.fingerprint ? readFor.get(photo.fingerprint) : undefined;
+        if (twin) {
+            copies.set(twin.uri, [...(copies.get(twin.uri) ?? []), photo]);
+            continue;
+        }
+        if (photo.fingerprint) readFor.set(photo.fingerprint, photo);
+        reading.set(photo.uri, photo);
+    }
+    await readRound(
+        [...reading.keys()],
+        (uri, result) => {
+            const written = writeWords(uri, result, reading.get(uri)?.takenAt);
+            onDone?.(uri);
+            if (!written) return; // its copies are read on their own next time
+            toEncode.push(uri);
+            for (const copy of copies.get(uri) ?? []) {
+                const copied = copy.fingerprint ? copyFromTwin(copy.uri, copy.fingerprint, copy.takenAt) : null;
+                if (!copied) continue;
+                if (!copied.withVector) toEncode.push(copy.uri);
+                onDone?.(copy.uri);
+            }
+        },
+        () => waitForTurn(cancelRef),
+    );
+};
+
+/**
+ * Reads the words of one photo when its row in the files table says they are
+ * still needed, and says whether the photo still needs its CLIP vector: a
+ * round of one. The sync loops collect photos into rounds instead
+ * (`photoRounds`).
+ */
+export const readPhoto = async (uri: string, mtime?: number, takenAt?: number): Promise<PhotoRead> => {
+    const look = await lookAt(uri, mtime, takenAt);
+    if ('read' in look) return look.read;
+    const toEncode: string[] = [];
+    await readPhotos([look.toRead], toEncode);
+    return toEncode.length > 0 ? { outcome: 'indexed', needsVector: true } : { outcome: 'failed', needsVector: false };
+};
+
+/**
+ * When the photo has the same bytes as a photo already read (WhatsApp keeps
+ * copies in several folders), gives it that photo's words, and its vector
+ * when that is from the current model, and says whether the vector came too.
+ * Otherwise null. Sync DB work only.
+ */
+const copyFromTwin = (uri: string, fingerprint: string, takenAt?: number): { withVector: boolean } | null => {
     const twinUri = findTwin(fingerprint, uri);
     const twin = twinUri ? getDocumentByPath(twinUri) : null;
     if (!twinUri || !twin) return null;
-    // The vector too, when it is from the current model (an older one is re-encoded in a vector round).
+    // The vector too, when it is from the current model (an older one is re-encoded in a round).
     const twinState = getFileState(twinUri);
     const twinId = getDocumentId(twinUri);
     const vectorIsCurrent = twinState?.embed_status === 'done' && twinState.embed_model === CURRENT_EMBED_MODEL;
@@ -246,8 +319,8 @@ const embedPhoto = async (uri: string, knownDocId?: number): Promise<PhotoOutcom
 };
 
 /**
- * One vector round: makes the CLIP vectors of photos whose words are already
- * read. encodeImage claims the image model, which frees the readers first
+ * A round's vectors: makes the CLIP vectors of photos whose words are already
+ * read. encodeImage claims the image model, which frees the reader before it
  * (ModelMemory), so the readers and the image model are never in memory
  * together. Waits like the reading loops do. Returns how many vectors were
  * made; a photo left without one (stopped, failed) stays pending for a later
@@ -271,26 +344,47 @@ export const makeVectors = async (uris: readonly string[], cancelRef?: CancelRef
 };
 
 /**
- * Collects the photos a reading loop has read until a round is full, then
- * makes their vectors (`makeVectors`). `finish()` makes the rest at the end
- * of a loop; a loop that was stopped leaves them to the backfill.
+ * Collects the photos a loop looks at into rounds: photos whose words are
+ * still needed, and photos read before that still need their vector. Once a
+ * round is full (FIRST_ROUND photos for a loop's first, then PHOTO_ROUND), it
+ * reads the words one model at a time and writes them (`readPhotos`), then
+ * makes the vectors (`makeVectors`). `finish()` runs the last round of a loop;
+ * a stopped loop leaves the words it didn't read pending and the vectors to
+ * the backfill. `onDone(uri)` is called for each photo as its words are done
+ * (written, failed, already there, or copied from a twin), so progress moves
+ * while a round runs.
  */
-const vectorRounds = (cancelRef?: CancelRef) => {
-    let waiting: string[] = [];
+const photoRounds = (cancelRef?: CancelRef, onDone?: (uri: string) => void) => {
+    let toRead: ToRead[] = [];
+    let toEncode: string[] = [];
+    let rounds = 0;
     const run = async () => {
-        const uris = waiting;
-        waiting = [];
-        if (uris.length > 0) await makeVectors(uris, cancelRef);
+        rounds++;
+        const reading = toRead;
+        toRead = [];
+        if (reading.length > 0) await readPhotos(reading, toEncode, cancelRef, onDone);
+        const encoding = toEncode;
+        toEncode = [];
+        if (encoding.length > 0 && !cancelRef?.current) await makeVectors(encoding, cancelRef);
     };
     return {
-        add: (uri: string, read: PhotoRead) => {
-            if (read.needsVector) waiting.push(uri);
+        /** A first look at the photo (no model); it joins the round when it needs work. */
+        add: async (uri: string, mtime?: number, takenAt?: number) => {
+            const look = await lookAt(uri, mtime, takenAt);
+            if ('toRead' in look) {
+                toRead.push(look.toRead);
+                return;
+            }
+            if (look.read.needsVector) toEncode.push(uri);
+            onDone?.(uri);
         },
-        /** Makes the vectors once VECTOR_ROUND photos are waiting. */
+        /** Runs the round once it is full. */
         whenFull: async () => {
-            if (waiting.length >= VECTOR_ROUND) await run();
+            if (toRead.length + toEncode.length >= (rounds === 0 ? FIRST_ROUND : PHOTO_ROUND)) await run();
         },
         finish: run,
+        /** True when every photo added so far has been handled (read, or left for the backfill). */
+        isEmpty: () => toRead.length === 0 && toEncode.length === 0,
     };
 };
 
@@ -314,7 +408,7 @@ export const getGalleryTotalCount = async (): Promise<number> => {
  * QUICK SYNC — Lazy Approach.
  * Processes the most recent 50 photos while holding the UI.
  * Then silently spins off a background task to process the remaining 250 photos.
- * Words first, then the vectors of the photos read (one round, `makeVectors`).
+ * In rounds (`photoRounds`): words one model at a time, then their vectors.
  */
 export const performQuickSync = async (
     onProgress: (count: number) => void,
@@ -324,11 +418,13 @@ export const performQuickSync = async (
     const { background = true } = options;
     let hasNextPage = true;
     let after: string | undefined;
+    let looked = 0;
     let totalProcessed = 0;
-    const rounds = vectorRounds(cancelRef);
+    // Counted as each photo's words are done, so "120 of 2,400" moves while a round reads.
+    const rounds = photoRounds(cancelRef, () => onProgress(++totalProcessed));
 
     // Phase 1: Foreground loading (Block UI up to QUICK_SYNC_LIMIT)
-    while (hasNextPage && totalProcessed < QUICK_SYNC_LIMIT) {
+    while (hasNextPage && looked < QUICK_SYNC_LIMIT) {
         if (cancelRef?.current) return { processed: totalProcessed, wasCancelled: true };
 
         const pageResult = await CameraRoll.getPhotos({
@@ -340,24 +436,21 @@ export const performQuickSync = async (
         if (pageResult.edges.length === 0) break;
 
         for (const edge of pageResult.edges) {
-            if (totalProcessed >= QUICK_SYNC_LIMIT || cancelRef?.current) {
+            if (looked >= QUICK_SYNC_LIMIT || cancelRef?.current) {
                 break;
             }
             // Someone is scrolling or typing, a hot phone, voice search: let them go first.
             if (!(await waitForTurn(cancelRef))) break;
 
-            const uri = edge.node.image.uri;
-            rounds.add(uri, await readPhoto(uri, mtimeOf(edge), takenOf(edge)));
-
-            totalProcessed++;
-            onProgress(totalProcessed);
+            await rounds.add(edge.node.image.uri, mtimeOf(edge), takenOf(edge));
+            looked++;
             await rounds.whenFull();
         }
 
         hasNextPage = pageResult.page_info.has_next_page;
         after = pageResult.page_info.end_cursor;
     }
-    // The vectors of the photos just read (a stopped sync leaves them to the backfill).
+    // The last round (a stopped sync leaves its words pending and its vectors to the backfill).
     if (!cancelRef?.current) await rounds.finish();
 
     // Phase 2: Silent background processing of the next SILENT_BACKGROUND_LIMIT photos.
@@ -376,18 +469,18 @@ export const performQuickSync = async (
 
 /**
  * The silent second half of quick sync: up to SILENT_BACKGROUND_LIMIT more
- * photos after `after`, in small batches with a pause between them, words
- * first and their vectors in rounds. No progress is reported, so the UI
- * ignores it.
+ * photos after `after`, in small batches with a pause between them, in
+ * rounds. No progress is reported, so the UI ignores it.
  */
 export const performQuickSyncBackground = async (
     after: string | undefined,
     cancelRef?: React.MutableRefObject<boolean>,
 ): Promise<number> => {
     let hasNextPage = true;
+    let looked = 0;
     let bgProcessed = 0;
-    const rounds = vectorRounds(cancelRef);
-    while (hasNextPage && bgProcessed < SILENT_BACKGROUND_LIMIT) {
+    const rounds = photoRounds(cancelRef, () => bgProcessed++);
+    while (hasNextPage && looked < SILENT_BACKGROUND_LIMIT) {
         if (cancelRef?.current) break;
 
         const bgPageResult = await CameraRoll.getPhotos({
@@ -399,13 +492,12 @@ export const performQuickSyncBackground = async (
         if (bgPageResult.edges.length === 0) break;
 
         for (const edge of bgPageResult.edges) {
-            if (bgProcessed >= SILENT_BACKGROUND_LIMIT || cancelRef?.current) {
+            if (looked >= SILENT_BACKGROUND_LIMIT || cancelRef?.current) {
                 break;
             }
             if (!(await waitForTurn(cancelRef))) break;
-            const uri = edge.node.image.uri;
-            rounds.add(uri, await readPhoto(uri, mtimeOf(edge), takenOf(edge)));
-            bgProcessed++;
+            await rounds.add(edge.node.image.uri, mtimeOf(edge), takenOf(edge));
+            looked++;
         }
         await rounds.whenFull();
 
@@ -420,10 +512,12 @@ export const performQuickSyncBackground = async (
 
 /**
  * DEEP SYNC — processes ALL photos.
- * Batches of 10 with 200ms sleep between batches (memory safe for 10k+ galleries).
- * Crash-resumable via AsyncStorage cursor. Words first; every VECTOR_ROUND
- * photos read, their vectors (`makeVectors`). Photos whose vectors a stop or
- * a crash left out are found by the backfill.
+ * Batches of 10 with 200ms sleep between batches (memory safe for 10k+ galleries),
+ * in rounds (`photoRounds`: words one model at a time, then their vectors).
+ * Crash-resumable via AsyncStorage cursor: it moves on only once a round is
+ * done, so a stop or a crash never skips photos whose words weren't read
+ * (looking at a photo again is cheap). Vectors a stop or a crash left out are
+ * found by the backfill.
  */
 export const performFullGallerySync = async (
     onProgress: (count: number, uri?: string) => void,
@@ -432,15 +526,19 @@ export const performFullGallerySync = async (
 ): Promise<{ processed: number; wasCancelled: boolean }> => {
     let hasNextPage = true;
     let after: string | undefined = resumeFrom ?? await loadSavedCursor();
+    /** Where a resumed check starts: every photo before it has been handled. */
+    let safeCursor = after;
     let totalProcessed = 0;
-    const rounds = vectorRounds(cancelRef);
+    // Counted as each photo's words are done, so "120 of 2,400" moves while a round reads.
+    const rounds = photoRounds(cancelRef, uri => onProgress(++totalProcessed, uri));
+    const stop = async () => {
+        await saveCursor(safeCursor);
+        return { processed: totalProcessed, wasCancelled: true };
+    };
 
     try {
         while (hasNextPage) {
-            if (cancelRef?.current) {
-                await saveCursor(after);
-                return { processed: totalProcessed, wasCancelled: true };
-            }
+            if (cancelRef?.current) return await stop();
 
             const pageResult = await CameraRoll.getPhotos({
                 first: DEEP_BATCH_SIZE,
@@ -452,32 +550,30 @@ export const performFullGallerySync = async (
 
             for (const edge of pageResult.edges) {
                 // Someone using the phone, a hot or nearly flat phone, voice search: wait (or stop).
-                if (cancelRef?.current || !(await waitForTurn(cancelRef))) {
-                    await saveCursor(after);
-                    return { processed: totalProcessed, wasCancelled: true };
-                }
+                if (cancelRef?.current || !(await waitForTurn(cancelRef))) return await stop();
 
-                const uri = edge.node.image.uri;
-                rounds.add(uri, await readPhoto(uri, mtimeOf(edge), takenOf(edge)));
-
-                totalProcessed++;
-                onProgress(totalProcessed, uri);
+                await rounds.add(edge.node.image.uri, mtimeOf(edge), takenOf(edge));
             }
 
             hasNextPage = pageResult.page_info.has_next_page;
             after = pageResult.page_info.end_cursor;
-            await saveCursor(after);
-            // After the cursor moved on: a crash in the round leaves those vectors to the backfill.
             await rounds.whenFull();
+            // Stopped during the round: the photos it didn't read come again next time.
+            if (cancelRef?.current) return await stop();
+            if (rounds.isEmpty()) {
+                safeCursor = after;
+                await saveCursor(safeCursor);
+            }
             await sleep(DEEP_SLEEP_MS);
         }
 
-        // The last round's vectors (a stop just now leaves them to the backfill).
+        // The last round.
         if (!cancelRef?.current) await rounds.finish();
+        if (cancelRef?.current) return await stop();
         await clearSyncCursor();
         return { processed: totalProcessed, wasCancelled: false };
     } catch (error) {
-        await saveCursor(after);
+        await saveCursor(safeCursor);
         throw error;
     }
 };

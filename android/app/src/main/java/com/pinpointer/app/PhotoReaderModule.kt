@@ -12,6 +12,7 @@ import com.facebook.react.bridge.Promise
 import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
+import com.facebook.react.bridge.ReadableArray
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.bridge.WritableArray
 import com.facebook.react.bridge.WritableMap
@@ -31,6 +32,7 @@ import java.io.InputStream
 import java.security.MessageDigest
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -56,8 +58,12 @@ import kotlin.math.roundToInt
  *  - labels the same bitmap (what the photo shows) when it holds little text
  *    (`labelBelowChars`): ML Kit's file loader would decode the full 12 MP
  *    original for that, about 48 MB, which a 2 GB phone can't spare;
- *  - frees the recognizers and the labeler on request (`release`), so they and
- *    CLIP's image model are never in memory together (src/services/ModelMemory.ts).
+ *  - frees the recognizers and the labeler on request (`release`), all of them
+ *    or some, so indexing keeps one model in memory at a time: it reads a
+ *    round of photos with the Latin reader, then the Devanagari one, then the
+ *    labeler, then makes CLIP vectors (src/services/ModelMemory.ts,
+ *    VisionPipeline.readRound). A release waits for ML Kit to unload the model
+ *    and collects the garbage the reads left, so the memory comes back at once.
  */
 class PhotoReaderModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -71,6 +77,10 @@ class PhotoReaderModule(reactContext: ReactApplicationContext) : ReactContextBas
         private const val LABEL_CONFIDENCE = 0.5f
         /** Bytes read for a fingerprint: the header and the start of the image data. */
         private const val FINGERPRINT_BYTES = 64 * 1024
+        /** The models `release` knows, by the names JavaScript uses. */
+        private val ALL_MODELS = setOf("latin", "devanagari", "labels")
+        /** How long a release waits for ML Kit to unload what it closed. */
+        private const val UNLOAD_WAIT_MS = 5_000L
     }
 
     private fun backgroundThread(name: String): ExecutorService = Executors.newSingleThreadExecutor { r ->
@@ -282,29 +292,64 @@ class PhotoReaderModule(reactContext: ReactApplicationContext) : ReactContextBas
     }
 
     /**
-     * Closes the recognizers and the labeler, so their models leave memory;
-     * the next read creates them again. Runs on the worker thread, after any
-     * read already queued, so it never closes a recognizer under a photo.
-     * Resolves true when something was freed.
+     * Closes some or all of the readers ("latin", "devanagari", "labels"; null
+     * means all), so their models leave memory; the next read that needs one
+     * creates it again. Runs on the worker thread, after any read already
+     * queued, so it never closes a reader under a photo. Resolves true when
+     * something was freed.
+     *
+     * ML Kit unloads a closed reader's model on the reader's executor, so the
+     * release waits for that, then collects the garbage the reads left (ML
+     * Kit's buffers and the bitmaps it made, freed only when Java collects
+     * them): the phone bench saw the native heap stay 110 MB above rest for
+     * as long as it watched after the readers were closed.
      */
     @ReactMethod
-    fun release(promise: Promise) {
+    fun release(models: ReadableArray?, promise: Promise) {
+        val which = models?.toArrayList()?.map { it.toString() }?.toSet() ?: ALL_MODELS
         worker.execute {
-            val loaded = latin != null || devanagari != null || labeler != null
-            closeAll()
-            if (loaded) Log.i(TAG, "Photo readers freed")
-            promise.resolve(loaded)
+            val freed = close(which)
+            if (freed.isNotEmpty()) {
+                settle()
+                Log.i(TAG, "Freed the ${freed.joinToString()} reader")
+            }
+            promise.resolve(freed.isNotEmpty())
         }
     }
 
-    /** Only on the worker thread (or once it has stopped). */
-    private fun closeAll() {
-        try { latin?.close() } catch (e: Exception) { Log.w(TAG, "Closing the Latin reader failed", e) }
-        try { devanagari?.close() } catch (e: Exception) { Log.w(TAG, "Closing the Devanagari reader failed", e) }
-        try { labeler?.close() } catch (e: Exception) { Log.w(TAG, "Closing the labeler failed", e) }
-        latin = null
-        devanagari = null
-        labeler = null
+    /** Closes the named readers that are loaded; returns their names. Only on the worker thread (or once it has stopped). */
+    private fun close(which: Set<String>): List<String> {
+        val freed = mutableListOf<String>()
+        if ("latin" in which) latin?.let {
+            try { it.close() } catch (e: Exception) { Log.w(TAG, "Closing the Latin reader failed", e) }
+            latin = null
+            freed.add("latin")
+        }
+        if ("devanagari" in which) devanagari?.let {
+            try { it.close() } catch (e: Exception) { Log.w(TAG, "Closing the Devanagari reader failed", e) }
+            devanagari = null
+            freed.add("devanagari")
+        }
+        if ("labels" in which) labeler?.let {
+            try { it.close() } catch (e: Exception) { Log.w(TAG, "Closing the labeler failed", e) }
+            labeler = null
+            freed.add("labels")
+        }
+        return freed
+    }
+
+    /**
+     * After a close: lets ML Kit unload (on recognizerThread), then collects.
+     * A bitmap's pixels are freed by its cleaner right after the collection
+     * that finds it unused.
+     */
+    private fun settle() {
+        try {
+            recognizerThread.submit {}.get(UNLOAD_WAIT_MS, TimeUnit.MILLISECONDS)
+        } catch (e: Exception) {
+            Log.w(TAG, "Waiting for ML Kit to unload failed", e)
+        }
+        Runtime.getRuntime().gc()
     }
 
     /**
@@ -368,7 +413,7 @@ class PhotoReaderModule(reactContext: ReactApplicationContext) : ReactContextBas
     override fun invalidate() {
         worker.shutdownNow()
         recognizerThread.shutdownNow()
-        closeAll()
+        close(ALL_MODELS)
         super.invalidate()
     }
 }
