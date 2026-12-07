@@ -293,6 +293,49 @@ describe('pause', () => {
   });
 });
 
+describe('pauseAll (Pause in the indexing notification)', () => {
+  test('stops the running job, PDFs too, and drops everything queued', async () => {
+    const p = gate({ status: 'done', processed: 2, total: 9, wasCancelled: true });
+    docs.mockImplementation(p.impl);
+
+    const docsDone = IndexingService.documentSync();
+    const queuedDeep = IndexingService.deepGallerySync();
+    const queuedBackfill = IndexingService.backfill();
+    await settle();
+    IndexingService.pauseAll();
+
+    expect(p.cancels[0].current).toBe(true);
+    await expect(queuedDeep).resolves.toEqual({ processed: 0, wasCancelled: true }); // dropped, never run
+    await expect(queuedBackfill).resolves.toBe(0);
+    expect(IndexingService.getSnapshot().queued).toEqual([]);
+    p.release();
+    await docsDone;
+    await IndexingService.whenIdle();
+    expect(deep).not.toHaveBeenCalled();
+    expect(backfill).not.toHaveBeenCalled();
+  });
+
+  test('a background job that made way does not come back after it', async () => {
+    const rekey = rekeySearchTails as jest.Mock;
+    const r = gate(5);
+    rekey.mockImplementationOnce(r.impl).mockResolvedValue(0);
+    const d = gate({ processed: 1, wasCancelled: true });
+    deep.mockImplementation(d.impl);
+
+    const first = IndexingService.rekey();
+    await settle();
+    const deepDone = IndexingService.deepGallerySync(); // the rekey makes way...
+    IndexingService.pauseAll(); // ...and everything is paused before it has stopped
+    r.release();
+    await first;
+    await settle();
+    expect(IndexingService.getSnapshot()).toMatchObject({ running: null, queued: [] });
+    expect(deep).not.toHaveBeenCalled();
+    await deepDone;
+    expect(rekey).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('subscribe', () => {
   test('unsubscribe stops notifications, and a throwing listener does not break others', async () => {
     const good = jest.fn();

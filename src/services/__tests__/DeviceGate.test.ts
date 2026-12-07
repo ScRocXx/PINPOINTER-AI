@@ -1,15 +1,20 @@
-import { NativeModules } from 'react-native';
+import { AppState, NativeModules } from 'react-native';
 import {
+    CLOSED_APP_MIN_BATTERY_PCT,
     COOL_C,
     HOT_C,
     LOW_BATTERY_PCT,
+    WAIT_TEXT,
     __resetDeviceGate,
     deviceVerdict,
+    devicePauseReason,
     isDeviceOk,
     refreshDeviceState,
+    subscribeDevicePause,
     waitForDeviceOk,
     type DeviceState,
 } from '../DeviceGate';
+import { en } from '../../i18n/strings';
 import { __resetModelMemory, isMemoryFree } from '../ModelMemory';
 
 const state = (over: Partial<DeviceState> = {}): DeviceState => ({
@@ -39,6 +44,25 @@ describe('deviceVerdict (phone bench: 43.5 °C after 2 h; 88% → 2% on a slow c
 
     it('unknown readings never block', () => {
         expect(deviceVerdict(state({ temperatureC: -1, thermalStatus: -1, batteryPct: -1 }), null)).toBeNull();
+        expect(deviceVerdict(state({ batteryPct: -1, charging: false }), null, false)).toBeNull();
+    });
+
+    it('with the app closed, waits for the charger below half a battery', () => {
+        const unplugged = (pct: number) => state({ batteryPct: pct, charging: false });
+        expect(deviceVerdict(unplugged(CLOSED_APP_MIN_BATTERY_PCT - 1), null, false)).toBe('charger');
+        expect(deviceVerdict(unplugged(CLOSED_APP_MIN_BATTERY_PCT), null, false)).toBeNull();
+        // open, the 20% rule alone; plugged in, no rule
+        expect(deviceVerdict(unplugged(CLOSED_APP_MIN_BATTERY_PCT - 1), null, true)).toBeNull();
+        expect(deviceVerdict(state({ batteryPct: 30, charging: true }), 'charger', false)).toBeNull();
+        // heat and a nearly flat battery come first
+        expect(deviceVerdict(unplugged(LOW_BATTERY_PCT - 1), null, false)).toBe('battery');
+        expect(deviceVerdict(state({ batteryPct: 30, charging: false, temperatureC: HOT_C }), null, false)).toBe('heat');
+    });
+
+    it('has words for every reason, in plain English', () => {
+        expect(en[WAIT_TEXT.heat]).toMatch(/cool/);
+        expect(en[WAIT_TEXT.battery]).toMatch(/charger/);
+        expect(en[WAIT_TEXT.charger]).toMatch(/charger/);
     });
 });
 
@@ -85,6 +109,36 @@ describe('isDeviceOk / waitForDeviceOk', () => {
         native.getDeviceState.mockResolvedValue(state());
         await refreshDeviceState();
         expect(isMemoryFree()).toBe(true);
+    });
+
+    it("reads whether the app is open: closed and at 45%, it waits; open again, it goes on at once", async () => {
+        const app = AppState as unknown as { currentState: unknown };
+        const before = app.currentState;
+        try {
+            native.getDeviceState.mockResolvedValue(state({ batteryPct: 45, charging: false }));
+            app.currentState = 'background';
+            await refreshDeviceState();
+            expect(devicePauseReason()).toBe('charger');
+
+            const waiting = waitForDeviceOk(undefined, 60_000);
+            app.currentState = 'active';
+            await refreshDeviceState(); // ForegroundIndexing re-reads when the app opens
+            const waited = await waiting; // without waiting the minute out
+            expect(waited.reason).toBe('charger');
+            expect(isDeviceOk()).toBe(true);
+        } finally {
+            app.currentState = before;
+        }
+    });
+
+    it('tells listeners when it starts and stops waiting', async () => {
+        const heard: Array<string | null> = [];
+        const off = subscribeDevicePause(r => heard.push(r));
+        native.getDeviceState.mockResolvedValueOnce(state({ temperatureC: 44 })).mockResolvedValue(state());
+        await refreshDeviceState();
+        await refreshDeviceState();
+        off();
+        expect(heard).toEqual(['heat', null]);
     });
 
     it('stops waiting when the job is cancelled', async () => {

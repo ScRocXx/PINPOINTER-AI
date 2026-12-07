@@ -5,6 +5,7 @@ import { SettingsScreen } from '../SettingsScreen';
 import { LanguageProvider, LANGUAGE_STORAGE_KEY, en, hi } from '../../i18n';
 import { version } from '../../../package.json';
 import { DocumentAccessApi, PhotoAccessApi } from '../../hooks/useStorageAccess';
+import type { NotificationAccessApi } from '../../hooks/useNotificationAccess';
 
 // `voice` is what the screens read; the two flags describe the model behind it.
 const mockModels = {
@@ -37,6 +38,12 @@ jest.mock('../../hooks/useStorageAccess', () => ({
   usePhotoAccess: () => mockPhotos,
   useDocumentAccess: () => mockDocs,
 }));
+const mockNotify: NotificationAccessApi = {
+  access: 'on',
+  allow: jest.fn(async () => {}),
+  openSettings: jest.fn(async () => {}),
+};
+jest.mock('../../hooks/useNotificationAccess', () => ({ useNotificationAccess: () => mockNotify }));
 
 const renderSettings = () =>
   render(
@@ -53,6 +60,7 @@ beforeEach(() => {
   mockAllFiles = true;
   mockModels.isSTTLoaded = true;
   mockModels.isSTTLoading = false;
+  mockNotify.access = 'on';
 });
 
 describe('SettingsScreen', () => {
@@ -76,6 +84,26 @@ describe('SettingsScreen', () => {
     expect(screen.getByRole('header', { name: hi['settings.title'] })).toBeTruthy();
     expect(AsyncStorage.setItem).toHaveBeenCalledWith(LANGUAGE_STORAGE_KEY, 'hi');
     expect(screen.getByRole('radio', { name: 'Hindi, हिन्दी' }).props.accessibilityState).toMatchObject({ selected: true });
+  });
+});
+
+describe('when you leave the app', () => {
+  it('says notifications are on, the battery rule, and opens Android’s settings to change them', async () => {
+    await renderSettings();
+    expect(screen.getByText(en['settings.whenClosed'])).toBeTruthy();
+    expect(screen.getByText(en['settings.notifyOn'])).toBeTruthy();
+    expect(screen.getByText(en['settings.whenClosedBody'])).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('settings-notifications'));
+    expect(mockNotify.openSettings).toHaveBeenCalledTimes(1);
+    expect(mockNotify.allow).not.toHaveBeenCalled();
+  });
+
+  it('turns them on from the row when they are off', async () => {
+    mockNotify.access = 'off';
+    await renderSettings();
+    expect(screen.getByText(en['settings.notifyOff'])).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('settings-notifications'));
+    expect(mockNotify.allow).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -20,7 +20,7 @@ const RING_THICKNESS = 14;
 
 const PHOTOS_TINT = { bg: Colors.primarySoft, ink: Colors.onPrimarySoft };
 const PAPERS_TINT = { bg: Colors.sunken, ink: Colors.text };
-const CHARGING_TINT = { bg: Colors.successSoft, ink: Colors.success };
+const GOING_TINT = { bg: Colors.successSoft, ink: Colors.success };
 
 export interface ReadyViewProps {
   dots: StepDotsProps;
@@ -47,6 +47,15 @@ export interface ReadyViewProps {
     /** Waiting behind the photos. */
     waiting: boolean;
   };
+  /**
+   * The notification that shows how far it has got once the person leaves
+   * the app. Left out: shown as on (no button).
+   */
+  notifications?: {
+    /** It shows (allowed, and not turned off in Android's settings). */
+    shown: boolean;
+    onAllow: () => void;
+  };
   /** The "only some photos" banner, when it applies. */
   banner?: React.ReactNode;
   onAllowPhotos: () => void;
@@ -57,13 +66,15 @@ export interface ReadyViewProps {
 /**
  * The last step as a picture of the numbers it's given: a beam ring with
  * "1,240 of 2,400 photos", a short line, and one row each for photos,
- * papers and charging-time work. No data of its own (see ReadyStep).
+ * papers and the work that goes on after the person leaves the app (with
+ * Allow while notifications are off). No data of its own (see ReadyStep).
  */
 export const ReadyView: React.FC<ReadyViewProps> = ({
   dots,
   direction,
   photos,
   papers,
+  notifications,
   banner,
   onAllowPhotos,
   onAllowPapers,
@@ -75,6 +86,7 @@ export const ReadyView: React.FC<ReadyViewProps> = ({
   const shownTotal = allDone ? Math.max(done, total ?? 0) : total;
   const noPhotos = photos.allowed && !busy && !photos.finished && total === 0;
   const showRing = photos.allowed && !noPhotos;
+  const notifyShown = notifications?.shown ?? true;
 
   const title = !photos.allowed
     ? t('onboarding.readyTitleOff')
@@ -202,11 +214,23 @@ export const ReadyView: React.FC<ReadyViewProps> = ({
             testID="first-run-row-papers"
           />
           <ListRow
-            icon="refresh"
-            iconTint={CHARGING_TINT}
-            title={t('progress.keepsGoing')}
-            subtitle={t('progress.keepsGoingBody')}
+            icon="bell"
+            iconTint={GOING_TINT}
+            title={t('progress.keepsGoingAway')}
+            subtitle={t(notifyShown ? 'onboarding.notifyOn' : 'onboarding.notifyOff')}
+            trailing={
+              notifyShown || !notifications ? undefined : (
+                <Button
+                  label={t('onboarding.allow')}
+                  onPress={notifications.onAllow}
+                  variant="secondary"
+                  size="compact"
+                  testID="first-run-row-allow-notifications"
+                />
+              )
+            }
             last
+            testID="first-run-row-notifications"
           />
         </Card>
       </Reveal>

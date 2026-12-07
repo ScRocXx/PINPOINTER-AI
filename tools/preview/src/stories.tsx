@@ -236,6 +236,7 @@ const Step: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const READY: Omit<ReadyViewProps, 'dots'> = {
   photos: { allowed: true, done: 120, total: 2400, busy: true, finished: false },
   papers: { allowed: true, done: 0, total: null, running: false, waiting: true },
+  notifications: { shown: false, onAllow: noop },
   onAllowPhotos: noop,
   onAllowPapers: noop,
   onFinish: noop,
@@ -268,8 +269,10 @@ const settings = () => (
       photoAccess="limited"
       docAccess="all"
       voice="ready"
+      notifications="off"
       onChangePhotos={noop}
       onChangePapers={noop}
+      onChangeNotifications={noop}
       onOpenHelpers={noop}
     />
   </WithTabs>
@@ -280,8 +283,10 @@ const models = () => (
       photoAccess="full"
       docAccess="all"
       voice="ready"
+      notifications="on"
       onChangePhotos={noop}
       onChangePapers={noop}
+      onChangeNotifications={noop}
       onOpenHelpers={noop}
       sheet={<ModelSheetView visible voice="ready" photo="missing" onPrepare={noop} onClose={noop} />}
     />
@@ -318,6 +323,7 @@ const readyDone = () => (
       {...READY}
       photos={{ allowed: true, done: 2400, total: 2400, busy: false, finished: true }}
       papers={{ allowed: true, done: 14, total: null, running: false, waiting: false }}
+      notifications={{ shown: true, onAllow: noop }}
     />
   </Step>
 );

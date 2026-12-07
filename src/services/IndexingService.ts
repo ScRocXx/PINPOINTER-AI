@@ -15,8 +15,10 @@
  * - Hooks call the methods below and listen with `subscribe()`; they no
  *   longer own any loops.
  *
- * This is the seam where a native WorkManager runner can later take over, so
- * indexing survives the app being backgrounded and can wait for charging.
+ * The queue keeps running after the person leaves the app: ForegroundIndexing
+ * watches it and starts a foreground service with a quiet notification while
+ * it has work. With the app closed, the charging-time job
+ * (BackgroundIndexingTask) runs it too.
  */
 import {
     backfillEmbeddings,
@@ -75,6 +77,8 @@ class IndexingServiceImpl {
     private pumping = false;
     /** Bumped by reset(), so a runner left over from before stops. */
     private generation = 0;
+    /** Bumped by pauseAll(), so a background job that made way doesn't come back after it. */
+    private pauses = 0;
 
     // ─── public API ─────────────────────────────────────────────────────────
 
@@ -173,6 +177,19 @@ class IndexingServiceImpl {
         this.notify();
     }
 
+    /**
+     * Stop everything: the running job, PDFs too, and all queued work. The
+     * Pause button in the indexing notification (ForegroundIndexing), which
+     * stands for all of it. Deep sync saves its cursor; the next check, the
+     * next app start or the charging-time job carries on.
+     */
+    pauseAll() {
+        this.pauses++;
+        if (this.current) this.current.cancel.current = true;
+        this.dropQueued(() => true);
+        this.notify();
+    }
+
     isRunning(kind: JobKind): boolean {
         return this.current?.kind === kind;
     }
@@ -237,9 +254,12 @@ class IndexingServiceImpl {
             if (this.current && isBackground(this.current.kind)) {
                 const yielding = this.current;
                 yielding.cancel.current = true;
+                const pauses = this.pauses;
                 // Any background job that made way picks up again after the user's work, from its
-                // saved place (the search-key rebuild waited for the next app start on the phone).
+                // saved place (the search-key rebuild waited for the next app start on the phone),
+                // unless everything was paused meanwhile.
                 yielding.promise.finally(() => {
+                    if (this.pauses !== pauses) return;
                     this.enqueue(yielding.kind, yielding.droppedValue, yielding.run)
                         .catch((e) => AppLogger.warn('IndexingService', `${yielding.kind} failed`, e));
                 }).catch(() => undefined);

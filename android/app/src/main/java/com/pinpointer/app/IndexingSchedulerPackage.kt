@@ -7,7 +7,8 @@ import com.facebook.react.uimanager.ViewManager
 
 class IndexingSchedulerPackage : ReactPackage {
     override fun createNativeModules(reactContext: ReactApplicationContext): List<NativeModule> {
-        return listOf(IndexingSchedulerModule(reactContext))
+        // The charging-time job and device state; the foreground service that keeps indexing going
+        return listOf(IndexingSchedulerModule(reactContext), IndexingForegroundModule(reactContext))
     }
 
     override fun createViewManagers(reactContext: ReactApplicationContext): List<ViewManager<*, *>> {
