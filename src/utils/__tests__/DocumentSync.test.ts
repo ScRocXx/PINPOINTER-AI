@@ -10,7 +10,7 @@ jest.mock('../DocumentPipeline', () => ({ processPDF: jest.fn() }));
 
 import { WHATSAPP_DIRS, performDocumentSync, scanForPDFs } from '../DocumentSync';
 import { processPDF } from '../DocumentPipeline';
-import { clearIndex, indexDocument, setupDatabase } from '../../database';
+import { clearIndex, getFileState, indexDocument, readIndexingJson, readIndexingState, setupDatabase } from '../../database';
 import { __resetModelMemory, holdForSpeech } from '../../services/ModelMemory';
 
 const readDir = RNFS.readDir as jest.Mock;
@@ -77,5 +77,40 @@ describe('performDocumentSync waits for the memory', () => {
 
     await expect(run).resolves.toMatchObject({ status: 'done', processed: 0, wasCancelled: true });
     expect(readPdf).not.toHaveBeenCalled();
+  });
+});
+
+describe('a PDF that takes the app down can be traced', () => {
+  const readPdf = processPDF as jest.Mock;
+  const uri = `file://${RNFS.DownloadDirectoryPath}/bill.pdf`;
+
+  beforeAll(() => setupDatabase());
+  beforeEach(() => {
+    clearIndex();
+    __resetModelMemory();
+    const dl = RNFS.DownloadDirectoryPath;
+    readDir.mockImplementation(async (dir: string) => (dir === dl ? [pdf(dl, 'bill.pdf')] : []));
+  });
+
+  test('the PDF is noted while its pages are read, and the note is cleared after', async () => {
+    let note: unknown = null;
+    readPdf.mockReset().mockImplementation(async (u: string) => {
+      note = readIndexingJson('working_on');
+      indexDocument('Bill', 'electricity bill', u, 'DOCUMENT', 'TEXT');
+    });
+
+    await performDocumentSync(undefined, jest.fn());
+
+    expect(note).toEqual(expect.objectContaining({ uri, kind: 'DOCUMENT', stage: 'ocr' }));
+    expect(readIndexingState('working_on')).toBeNull();
+  });
+
+  test('a PDF that fails is noted as failed and the note is cleared too', async () => {
+    readPdf.mockReset().mockRejectedValue(new Error('broken PDF'));
+
+    await performDocumentSync(undefined, jest.fn());
+
+    expect(getFileState(uri)).toMatchObject({ ocr_status: 'failed', attempts: 1 });
+    expect(readIndexingState('working_on')).toBeNull();
   });
 });

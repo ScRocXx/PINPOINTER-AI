@@ -58,11 +58,11 @@ for fails. Claude keeps them in `out/device/checklist-results.md`.
 | C1 | 10,000 photos index fully | bench `index` | `ready.photos` pending = 0; `vectors` ≈ photos with CLIP; time recorded | 🤖 |
 | C2 | Speed per photo | bench index log | Recorded (p50 / p95 ms per photo); no photo stuck over 30 s | 🤖 |
 | C3 | Memory while indexing | bench samples `dumpsys meminfo` every 30 s | Peak PSS recorded; under 350 MB on a 2–3 GB phone; no `lowmemorykiller` kill in logcat | 🤖 |
-| C3b | Memory per model | `bench.js memory --voice` | Each `-off` phase is well below the phase before it (the model left memory); the `clip` peak is not the `reader` peak plus CLIP; peak under 350 MB without voice | 🤖 |
+| C3b | Memory per model | `bench.js memory --voice` | Each `-off` phase is back near `rest` (the model left memory, native heap too); the `reader` peak (indexing's round, one model at a time) is near the biggest single reader (`latin`, `devanagari`, `labels`), not their sum; the `clip` peak is not the `reader` peak plus CLIP; peak under 350 MB without voice | 🤖 |
 | C4 | Heat and battery | bench samples temperature and level | Recorded; under 42 °C | 🤖 |
 | C5 | Phone stays usable while indexing | scroll Photos, type in search during indexing | No visible stutter; indexing waits (InteractionGate) and resumes | 🤖 + 🖐 |
 | C6 | Resume after kill | force-stop at 40%, reopen | Continues from the saved cursor, doesn't restart | 🤖 |
-| C7 | Resume after reboot | reboot mid-index | Charging job (C8) or next open continues | 🤖 |
+| C7 | Resume after reboot | reboot mid-index | Comes back by itself after unlocking (C27); if not, the charging job (C8) or the next open continues | 🤖 |
 | C8 | Charging-time job | `cmd jobscheduler run -f com.pinpointer.app 4711` | Runs deep sync → prune → rekey → backfill; stops after 8 min; logs show it | 🤖 |
 | C9 | Job stops on unplug | `dumpsys battery unplug` during the job | Stops promptly, saves progress | 🤖 |
 | C10 | Job only when charging | `dumpsys jobscheduler` | Constraints: charging, battery not low, storage not low, persisted | 🤖 |
@@ -75,6 +75,25 @@ for fails. Claude keeps them in `out/device/checklist-results.md`.
 | C17 | Limited photo access | allow 20 photos only | Only those indexed; counts say so; prune doesn't delete others | 🤖 |
 | C18 | Storage nearly full | fill storage to < 200 MB | No crash; indexing pauses or fails gracefully with a plain note | 🤖 |
 | C19 | Rekey after a keys version bump | install a build with a higher `SEARCH_KEYS_VERSION` | Old rows rebuilt in the background; search works during it | 🤖 |
+
+Indexing in the background (P25: the quiet notification, crash safety, coming back after a stop). Logs: `adb logcat -s IndexingForeground IndexingJob IndexingBoot IndexingWork KeepReadingNote` and `adb logcat | grep IndexingRecovery`. `am crash` counts as a crash against the photo being read: use the test gallery.
+
+| # | Check | How | Pass when | Who |
+|---|---|---|---|---|
+| C20 | Keeps going after leaving the app | start a full check, press Home, screen off for 10 min | A quiet notification "Getting your photos ready · n of N" (no sound, no pop-up); the count rises with the screen off; `dumpsys activity services com.pinpointer.app` shows the foreground service, type mediaProcessing (Android 15+) or dataSync | 🤖 + 🖐 |
+| C21 | Pause in the notification | tap Pause; then run the charging job (C8) | Everything stops; the job skips its run ("paused by the person"); opening the app carries on | 🤖 + 🖐 |
+| C22 | Half a battery with the app closed | `dumpsys battery unplug`, `dumpsys battery set level 45`, app closed | The notification says to plug in the charger; no photo read; `dumpsys battery reset` and it goes on | 🤖 |
+| C23 | Android 15's 6 hours a day | the `FGS_INTRODUCE_TIME_LIMITS` commands (1 minute), app closed | After a minute the service stops without a crash and "Tap to keep reading your photos" appears; a tap opens the app and the work goes on | 🤖 + 🖐 |
+| C24 | A photo that crashes the app | `am crash com.pinpointer.app` twice while the same photo is read | That photo is skipped after the second time ("failed"); the next start doesn't crash on it; the run log says `crashed` | 🤖 |
+| C25 | Run log | kill or reboot mid-index, start again | One `[IndexingRecovery]` line per run: how it ended (killed with Android's reason, phone-restarted…), photos and papers done | 🤖 |
+| C26 | Comes back after Android closes the app | app closed, work going, `am crash com.pinpointer.app` (or memory pressure) | Android 11 and older, or battery optimisation off: the service comes back and indexing goes on. Android 12+ with it on: "Tap to keep reading your photos" appears, and a tap carries on | 🤖 + 🖐 |
+| C27 | Comes back after a restart | `adb reboot` mid-index, app closed | After unlocking, the notification comes back and indexing goes on from its place (Xiaomi: only with Autostart allowed) | 🤖 |
+| C28 | Comes back after an update | `adb install -r` a new build mid-index | The notification comes back and indexing goes on from its place | 🤖 |
+| C29 | The charging job hands over | `dumpsys deviceidle whitelist +com.pinpointer.app`, cut the work short (C26), run the job (C8) | "Handed the work to the foreground service" at once; indexing goes past 8 minutes with the notification | 🤖 |
+| C30 | Paused or stopped by the person stays that way | Pause in the notification, then restart the phone and charge it; separately "Force stop" in app info | After Pause: no restart, no note and no charging run until the app is opened (`adb logcat -s IndexingJob` says paused). After Force stop: Android brings nothing back until the app is opened. "Stop" in Android 13+'s running-apps list ends the service without a restart; a phone restart or the charging job may carry the work on | 🤖 + 🖐 |
+| C31 | What this phone's stops look like | while a full check runs with the app closed: the phone maker's clean-up (Redmi: recent apps, clear all; then swipe Pinpointer away), leave the phone locked an hour, Force stop in app info | One `[IndexingRecovery]` line each with Android's reason, importance and words (`adb logcat \| grep -E "IndexingRecovery\|PhoneStops"`). Clean-ups and the phone's own kills while the notification was up (importance 125) say `other` (or `user-requested` with "Clean"/"Kill" in the words); Force stop says `user-requested` "from pid". Note what each brand records: it decides which stops count | 🤖 + 🖐 |
+| C32 | "Your phone stopped Pinpointer" | the clean-up from C31 twice while indexing, then open the app | Home shows the card under the progress (`PhoneStops` logs the stops); one stop, low memory or a Force stop never shows it; Fix it opens the steps, Not now hides it; neither brings it back after more stops (until a system update, once) | 🤖 + 🖐 |
+| C33 | The steps work on each brand | Fix it (or Settings → If your phone stops Pinpointer) on the Redmi and the spare phones | Open settings lands on Pinpointer's app info page and every step's switch is where it says (Redmi: Autostart, Battery saver → No restrictions; the lock in recent apps); Battery list opens Android's list; after "Don't optimize" the sheet says battery saving is off; with the steps done, C31's clean-up no longer stops indexing (or it comes back by itself) | 🖐 |
 
 ## D. Search: accuracy (the bench)
 
@@ -116,6 +135,7 @@ Run `node device/bench.js search`. Report: `out/device/results.report.md`
 | E7 | Recently opened | open 3 results | They appear, newest first | 🤖 |
 | E8 | PhotoAccessBanner | some photos allowed | Banner shows; 1st tap reopens Android's dialog, 2nd opens Settings; "Keep my choice" hides it for good | 🤖 |
 | E9 | Search bar + Scan button | tap each | Search opens; Scan opens | 🤖 |
+| E10 | The keep-working card | see C32 | Under the progress card, in the app's language; gone for good after Fix it or Not now | 🤖 |
 
 ## F. Search screen (`SearchOverlay`)
 
@@ -204,6 +224,7 @@ Run `node device/bench.js search`. Report: `out/device/results.report.md`
 | K2 | What Pinpointer can see | each state of photos / PDFs | Right line; tapping fixes it | 🤖 |
 | K3 | Voice and photo search sheet | open | Says ready / needs a fix correctly; fix works | 🤖 |
 | K4 | Privacy text, version, credits | open | Version matches the build; credits present (CC BY for the Hindi model) | 🤖 |
+| K5 | If your phone stops Pinpointer | tap the row | The steps for this brand (C33), any time, whatever the card said | 🤖 |
 
 ## L. Accessibility and plain words
 

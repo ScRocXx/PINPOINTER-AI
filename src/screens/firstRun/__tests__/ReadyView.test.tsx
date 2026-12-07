@@ -76,6 +76,23 @@ describe('ReadyView', () => {
     expect(base.onAllowPapers).toHaveBeenCalledTimes(1);
   });
 
+  it('offers Allow for the notification that shows how far it has got', async () => {
+    const onAllow = jest.fn();
+    await renderReady({ notifications: { shown: false, onAllow } });
+    expect(screen.getByText(en['progress.keepsGoingAway'])).toBeTruthy();
+    expect(screen.getByText(en['onboarding.notifyOff'])).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('first-run-row-allow-notifications'));
+    expect(onAllow).toHaveBeenCalledTimes(1);
+  });
+
+  it('says where to look once notifications show (and when the caller leaves them out)', async () => {
+    await renderReady({ notifications: { shown: true, onAllow: jest.fn() } });
+    expect(screen.getByText(en['onboarding.notifyOn'])).toBeTruthy();
+    expect(screen.queryByTestId('first-run-row-allow-notifications')).toBeNull();
+    await renderReady();
+    expect(screen.getByText(en['onboarding.notifyOn'])).toBeTruthy();
+  });
+
   it('shows the banner it is given and finishes from the main button', async () => {
     const { Text } = require('react-native');
     await renderReady({ banner: <Text>some photos banner</Text> });

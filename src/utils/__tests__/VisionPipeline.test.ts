@@ -18,8 +18,10 @@ import TextRecognition, { TextRecognitionScript } from '@react-native-ml-kit/tex
 import ImageLabeling from '@react-native-ml-kit/image-labeling';
 import ImageResizer from 'react-native-image-resizer';
 import RNFS from 'react-native-fs';
-import { analyzeImage } from '../VisionPipeline';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { analyzeImage, LABEL_SIDE, readRound, type VisionResult } from '../VisionPipeline';
 import { __resetModelMemory, claimModels } from '../../services/ModelMemory';
+import { __resetScriptPlanner } from '../ScriptPlanner';
 
 // ─── Mock handles ────────────────────────────────────────────────────────────
 const recognizeMock = TextRecognition.recognize as jest.Mock;
@@ -556,12 +558,150 @@ describe('analyzeImage — one decode with the native PhotoReader', () => {
         expect(result.raw_text).toBe('Dog');
     });
 
-    it('falls back to the old path when PhotoReader fails', async () => {
+    it('a photo PhotoReader cannot read is an error: never the old path, whose readers are never closed', async () => {
         readText.mockRejectedValue(new Error('decode failed'));
         setResizedUri(RESIZED);
         setOCR('Bill text here');
-        const result = await analyzeImage(IMG);
-        expect(resizeMock).toHaveBeenCalled();
-        expect(result.raw_text).toBe('Bill text here');
+        await expect(analyzeImage(IMG)).rejects.toThrow('decode failed');
+        expect(resizeMock).not.toHaveBeenCalled();
+        expect(recognizeMock).not.toHaveBeenCalled();
+    });
+});
+
+describe('readRound — a round of photos, one model at a time', () => {
+    type Options = { scripts: string[]; labelBelowChars?: number; maxSide?: number };
+    const readText = jest.fn();
+    const release = jest.fn(async () => true);
+    /** What each photo holds: its Latin text, its Devanagari pass, its labels. */
+    let photos: Record<string, { latin?: string; deva?: string; labels?: string[]; fails?: string }>;
+    const passOf = (options: Options) => (options.scripts[0] ?? 'labels');
+
+    const reported: Array<[string, VisionResult | Error]> = [];
+    const onRead = (uri: string, result: VisionResult | Error) => {
+        reported.push([uri, result]);
+    };
+    const resultFor = (uri: string) => reported.find(([u]) => u === uri)?.[1];
+
+    beforeEach(async () => {
+        __resetScriptPlanner();
+        __resetModelMemory();
+        await AsyncStorage.removeItem('ocr_script_stats');
+        reported.length = 0;
+        release.mockClear();
+        photos = {};
+        readText.mockReset().mockImplementation(async (uri: string, options: Options) => {
+            const photo = photos[uri] ?? {};
+            if (photo.fails === passOf(options)) throw new Error(`${photo.fails} failed`);
+            if (options.scripts.length === 0) return { results: [], labels: (photo.labels ?? []).map(text => ({ text, confidence: 0.9 })) };
+            const script = options.scripts[0];
+            return { results: [{ script, text: script === 'latin' ? photo.latin ?? '' : photo.deva ?? '' }] };
+        });
+        (NativeModules as Record<string, unknown>).PhotoReader = { readText, release };
+    });
+    afterEach(() => {
+        delete (NativeModules as Record<string, unknown>).PhotoReader;
+        __resetScriptPlanner();
+    });
+
+    const passes = () => readText.mock.calls.map(([uri, options]) => `${passOf(options)}:${uri}`);
+
+    it('reads every photo with the Latin reader, then Devanagari, then labels, freeing each reader before the next', async () => {
+        photos = {
+            a: { latin: 'Electricity bill amount 1240', deva: 'बिजली बिल' },
+            b: { latin: '', deva: '' , labels: ['Dog'] },
+        };
+        await readRound(['a', 'b'], onRead);
+
+        // Learning (a new gallery): both scripts for every photo.
+        expect(passes()).toEqual(['latin:a', 'latin:b', 'devanagari:a', 'devanagari:b', 'labels:b']);
+        expect(release.mock.calls).toEqual([[['latin']], [['devanagari']]]);
+        const order = (n: number) => readText.mock.invocationCallOrder[n];
+        expect(release.mock.invocationCallOrder[0]).toBeGreaterThan(order(1));
+        expect(release.mock.invocationCallOrder[0]).toBeLessThan(order(2));
+        expect(release.mock.invocationCallOrder[1]).toBeLessThan(order(4));
+        expect((resultFor('a') as VisionResult).raw_text).toBe('Electricity bill amount 1240 बिजली बिल');
+        expect(resultFor('b')).toMatchObject({ detection_type: 'OBJECT', raw_text: 'Dog' });
+        expect(encodeImageNative).not.toHaveBeenCalled();
+    });
+
+    it('labels only the photos without clean words, from a small copy', async () => {
+        photos = { a: { latin: 'Invoice 42 total' }, b: { latin: '### $$ @@' , labels: ['Text', 'Paper'] }, c: {} };
+        await readRound(['a', 'b', 'c'], onRead);
+        const labelled = readText.mock.calls.filter(([, options]) => options.scripts.length === 0);
+        expect(labelled.map(([uri]) => uri)).toEqual(['b', 'c']);
+        expect(labelled[0][1]).toEqual({ scripts: [], labelBelowChars: 1, maxSide: LABEL_SIDE });
+        expect(resultFor('b')).toMatchObject({ detection_type: 'OBJECT', raw_text: 'Text, Paper' });
+        expect(resultFor('c')).toMatchObject({ detection_type: 'EMPTY' });
+    });
+
+    it('reports each photo as soon as its last pass is done', async () => {
+        await AsyncStorage.setItem('ocr_script_stats', JSON.stringify({ planned: 201, checked: 150, withDevanagari: 0 }));
+        photos = { a: { latin: 'Aadhaar enrolment letter' }, b: { latin: 'ok', deva: 'राशन कार्ड' } };
+        await readRound(['a', 'b'], onRead);
+        // An English gallery: "a" needs nothing more after Latin; "b" (little Latin text) is read for Hindi.
+        expect(passes()).toEqual(['latin:a', 'latin:b', 'devanagari:b']);
+        expect(reported.map(([uri]) => uri)).toEqual(['a', 'b']);
+        expect(readText.mock.invocationCallOrder[1]).toBeGreaterThan(readText.mock.invocationCallOrder[0]);
+        expect((resultFor('b') as VisionResult).raw_text).toBe('ok राशन कार्ड');
+    });
+
+    it('follows the plans made for the whole round: every 10th photo of an English gallery is read both ways', async () => {
+        await AsyncStorage.setItem('ocr_script_stats', JSON.stringify({ planned: 198, checked: 150, withDevanagari: 0 }));
+        const uris = ['p0', 'p1', 'p2', 'p3'];
+        for (const uri of uris) photos[uri] = { latin: 'Long enough English words' };
+        await readRound(uris, onRead);
+        expect(passes().filter(p => p.startsWith('devanagari'))).toEqual(['devanagari:p2']); // planned 200
+    });
+
+    it('a photo the Latin reader cannot read is an error; a failed Hindi or label read keeps what the photo has', async () => {
+        photos = {
+            a: { fails: 'latin' },
+            b: { latin: 'Gas cylinder booking', fails: 'devanagari' },
+            c: { latin: '', fails: 'labels' },
+        };
+        await readRound(['a', 'b', 'c'], onRead);
+        expect(resultFor('a')).toBeInstanceOf(Error);
+        expect(passes()).not.toContain('devanagari:a');
+        expect(resultFor('b')).toMatchObject({ detection_type: 'TEXT', raw_text: 'Gas cylinder booking' });
+        expect(resultFor('c')).toMatchObject({ detection_type: 'EMPTY' });
+    });
+
+    it('stops when it may not go on: photos not finished are not reported', async () => {
+        photos = { a: { latin: 'Electricity bill amount' }, b: { latin: 'Water bill amount' } };
+        let turns = 0;
+        await readRound(['a', 'b'], onRead, async () => ++turns <= 3); // both Latin reads, then one Hindi read
+        expect(passes()).toEqual(['latin:a', 'latin:b', 'devanagari:a']);
+        expect(reported.map(([uri]) => uri)).toEqual(['a']);
+    });
+
+    it('without the native reader, reads photo by photo the old way', async () => {
+        delete (NativeModules as Record<string, unknown>).PhotoReader;
+        setOCR('Bill text here');
+        await readRound(['x', 'y'], onRead);
+        expect(reported.map(([uri]) => uri)).toEqual(['x', 'y']);
+        expect((resultFor('x') as VisionResult).raw_text).toBe('Bill text here');
+    });
+
+    it('says which photo each native read is on, and when it is back, failed reads too', async () => {
+        photos = {
+            a: { latin: 'Electricity bill amount 1240', deva: 'बिजली बिल' },
+            b: { fails: 'latin' },
+        };
+        const events: Array<string | null> = [];
+        readText.mockImplementation(async (uri: string, options: Options) => {
+            events.push(`read ${passOf(options)}:${uri}`);
+            const photo = photos[uri] ?? {};
+            if (photo.fails === passOf(options)) throw new Error('unreadable');
+            const script = options.scripts[0];
+            return { results: [{ script, text: script === 'latin' ? photo.latin ?? '' : photo.deva ?? '' }] };
+        });
+
+        await readRound(['a', 'b'], onRead, undefined, uri => events.push(uri));
+
+        expect(events).toEqual([
+            'a', 'read latin:a', null,
+            'b', 'read latin:b', null,
+            'a', 'read devanagari:a', null,
+        ]);
     });
 });

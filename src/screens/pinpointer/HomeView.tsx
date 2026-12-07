@@ -15,10 +15,12 @@ import {
 } from '../../components/ui';
 import { StringKey, useStrings } from '../../i18n';
 import { noteInteraction } from '../../services/InteractionGate';
+import { WAIT_TEXT, type PauseReason } from '../../services/DeviceGate';
 import { Colors, GUTTER, Radius, Space, Tints } from '../../theme';
 import type { CollectionId } from '../../utils/Collections';
 import type { PinnedItem } from '../../utils/PinnedItems';
 import type { CollectionTileState } from '../../hooks/useHomeOverview';
+import { KeepWorkingCard } from '../../components/KeepWorkingCard';
 import { CollectionTile, ImportantShelf, RecentRow, TILE_ORDER } from './HomeParts';
 
 /** Newest photos a quick check looks at (GallerySync's QUICK_SYNC_LIMIT). */
@@ -38,8 +40,8 @@ export interface PhotoIndexing {
   /** Photos on the phone. null until known. */
   total: number | null;
   lastChecked: number | null;
-  /** Taking a break: the phone is hot, or the battery low and not charging. */
-  waiting?: 'heat' | 'battery' | null;
+  /** Taking a break: the phone is hot, the battery low and not charging, or waiting for the charger (DeviceGate). */
+  waiting?: PauseReason | null;
   /** Photo access was taken away (in Settings, or by Android for an unused app). */
   off?: boolean;
 }
@@ -72,6 +74,12 @@ export interface HomeViewProps {
 
   recent: string[];
   onOpenPhoto: (uri: string) => void;
+
+  /**
+   * The phone keeps stopping Pinpointer while it gets photos ready
+   * (PhoneStops): the card with Fix it and Not now, under the progress.
+   */
+  keepWorking?: { onFix: () => void; onNotNow: () => void } | null;
 
   /** For the greeting. Defaults to now (injectable for tests and previews). */
   now?: Date;
@@ -138,7 +146,7 @@ const HomeStatusArea: React.FC<
           value={status.value}
           actionLabel={t('progress.pause')}
           onAction={onPause}
-          note={photos.waiting ? t(photos.waiting === 'heat' ? 'progress.waitHeat' : 'progress.waitBattery') : undefined}
+          note={photos.waiting ? t(WAIT_TEXT[photos.waiting]) : undefined}
           testID="home-progress"
         />
       );
@@ -249,6 +257,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenPinned,
   recent,
   onOpenPhoto,
+  keepWorking,
   now,
 }) => {
   const { t } = useStrings();
@@ -319,6 +328,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <Reveal index={3} style={styles.gutter}>
           <HomeStatusArea photos={photos} papers={papers} onCheck={onCheck} onPause={onPause} onResume={onResume} />
         </Reveal>
+
+        {keepWorking ? (
+          <KeepWorkingCard onFix={keepWorking.onFix} onNotNow={keepWorking.onNotNow} style={styles.gutter} />
+        ) : null}
 
         <View style={styles.section}>
           <AppText variant="heading" accessibilityRole="header" style={styles.sectionTitle}>

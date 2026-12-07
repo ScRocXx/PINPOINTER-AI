@@ -4,8 +4,8 @@ import ImageLabeling from '@react-native-ml-kit/image-labeling';
 import ImageResizer from 'react-native-image-resizer';
 import RNFS from 'react-native-fs';
 import { AppLogger } from './AppLogger';
-import { claimModels } from '../services/ModelMemory';
-import { nextPlan, recordResult, type OcrScript } from './ScriptPlanner';
+import { claimModels, READERS } from '../services/ModelMemory';
+import { nextPlan, nextPlans, recordResult, type OcrScript, type ScriptPlan } from './ScriptPlanner';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -64,47 +64,65 @@ const runOCR = async (uri: string): Promise<{ latin: string; hindi: string }> =>
 
 // ─── Step 1, one decode: the native PhotoReader ──────────────────────────────
 
+type ScriptRead = { script: OcrScript; text: string; lines?: Array<{ text: string; confidence?: number }> };
+
 interface PhotoReaderResult {
-    results: Array<{ script: OcrScript; text: string; lines?: Array<{ text: string; confidence?: number }> }>;
+    results: ScriptRead[];
     labels?: Array<{ text: string; confidence: number }>;
 }
 
+interface PhotoReaderModule {
+    readText: (uri: string, options: object) => Promise<PhotoReaderResult>;
+}
+
+/** The native PhotoReader (PhotoReaderModule.kt), or null where there is none (tests, the browser preview). */
+const photoReader = (): PhotoReaderModule | null => {
+    const reader = NativeModules.PhotoReader as Partial<PhotoReaderModule> | undefined;
+    return reader?.readText ? (reader as PhotoReaderModule) : null;
+};
+
 /** PhotoReader labels the photo (from the same bitmap) when it holds fewer letters than this. */
 const LABEL_BELOW_CHARS = 20;
+/** A round's labels are read from a copy this size: ML Kit's labeler looks at 224 px anyway. */
+export const LABEL_SIDE = 512;
 
 const DEVANAGARI = /[\u0900-\u097F]/;
 
+const scriptRead = (read: PhotoReaderResult, script: OcrScript): ScriptRead | undefined =>
+    read.results.find(r => r.script === script);
+
 /**
- * The words in a photo from one decode (PhotoReaderModule.kt), with the
- * scripts ScriptPlanner chose. When both ran, only the Devanagari pass's lines
- * that hold Devanagari are kept from it: it reads English too, and the
- * English words would otherwise be stored twice. null when the module isn't
- * there or fails: the caller falls back to the old path.
+ * The Devanagari pass's words worth keeping. When the Latin pass found words,
+ * only its lines that hold Devanagari: it reads English too, and the English
+ * words would otherwise be stored twice.
+ */
+const hindiOf = (latin: string, deva: ScriptRead): string => {
+    const lines = deva.lines?.map(l => l.text) ?? (deva.text ?? '').split('\n');
+    return (latin ? lines.filter(l => DEVANAGARI.test(l)) : lines).join('\n').trim();
+};
+
+/**
+ * The words in one photo from one decode, with the scripts ScriptPlanner
+ * chose, and labels when it holds little text: every reader at once, for Scan
+ * and PDF pages. (Gallery sync reads in rounds, one model at a time:
+ * `readRound`.) null when the module isn't there; throws when it can't read
+ * the photo. There is no second try with the old path: its ML Kit readers are
+ * never closed, so they would stay in memory for good.
  */
 export const readWithPhotoReader = async (
     uri: string,
 ): Promise<{ latin: string; hindi: string; labels: string[] } | null> => {
-    const reader = NativeModules.PhotoReader as
-        | { readText?: (uri: string, plan: object) => Promise<PhotoReaderResult> }
-        | undefined;
-    if (!reader?.readText) return null;
-    try {
-        // The readers and CLIP's image model take turns (ModelMemory).
-        await claimModels('reader');
-        const plan = await nextPlan();
-        const read = await reader.readText(uri, { ...plan, labelBelowChars: LABEL_BELOW_CHARS });
-        const labels = (read.labels ?? []).map(l => l.text).filter(Boolean);
-        const latin = read.results.find(r => r.script === 'latin')?.text?.trim() ?? '';
-        const deva = read.results.find(r => r.script === 'devanagari');
-        await recordResult(deva ? deva.text ?? '' : null);
-        if (!deva) return { latin, hindi: '', labels };
-        const lines = deva.lines?.map(l => l.text) ?? (deva.text ?? '').split('\n');
-        const hindi = (latin ? lines.filter(l => DEVANAGARI.test(l)) : lines).join('\n').trim();
-        return { latin, hindi, labels };
-    } catch (e) {
-        AppLogger.warn('VisionPipeline', 'PhotoReader failed, using the old path', e);
-        return null;
-    }
+    const reader = photoReader();
+    if (!reader) return null;
+    // The readers and CLIP's image model take turns (ModelMemory).
+    await claimModels(READERS);
+    const plan = await nextPlan();
+    const read = await reader.readText(uri, { ...plan, labelBelowChars: LABEL_BELOW_CHARS });
+    const labels = (read.labels ?? []).map(l => l.text).filter(Boolean);
+    const latin = scriptRead(read, 'latin')?.text?.trim() ?? '';
+    const deva = scriptRead(read, 'devanagari');
+    await recordResult(deva ? deva.text ?? '' : null);
+    return { latin, hindi: deva ? hindiOf(latin, deva) : '', labels };
 };
 
 // ─── Step 3: Object/Scene Labeling (fallback only) ───────────────────────────
@@ -123,21 +141,23 @@ const runLabeling = async (uri: string): Promise<string[]> => {
 };
 
 
+/** The words read, both scripts together. */
+const wordsOf = (latin: string, hindi: string): string => [latin, hindi].filter(Boolean).join(' ').trim();
+
+/** Real words, not OCR noise from a blurry photo: what makes a photo's result TEXT. */
+const isCleanText = (text: string): boolean => text.length >= MIN_TEXT_LENGTH && !isGarbageText(text);
+
 /**
- * Everything after the words are read: the text or, for a photo without
- * clean text, labels. The photo's CLIP vector is not made here: gallery sync
- * makes vectors in rounds (GallerySync), so the readers and the image model
- * are never in memory together.
+ * A photo's result from what was read: its text or, without clean text, its
+ * labels (what the photo shows). The photo's CLIP vector is not made here:
+ * gallery sync makes vectors in rounds (GallerySync), so the readers and the
+ * image model are never in memory together.
  */
-const finishAnalysis = async (
-    latin: string,
-    hindi: string,
-    readLabels: () => Promise<string[]>,
-): Promise<VisionResult> => {
-    const combinedText = [latin, hindi].filter(Boolean).join(' ').trim();
+const resultOf = (latin: string, hindi: string, labels: readonly string[]): VisionResult => {
+    const combinedText = wordsOf(latin, hindi);
 
     // ── Step 2: Early exit if CLEAN text found ──────────────────────────────
-    if (combinedText.length >= MIN_TEXT_LENGTH && !isGarbageText(combinedText)) {
+    if (isCleanText(combinedText)) {
         const words = combinedText.split(/\s+/).filter(Boolean);
         return {
             detection_type: 'TEXT',
@@ -149,13 +169,11 @@ const finishAnalysis = async (
     }
 
     // ── Step 3: Fallback — Object/Scene Recognition ───────────────────────────
-    const labels = await readLabels();
-
     if (labels.length > 0) {
         return {
             detection_type: 'OBJECT',
             raw_text: labels.join(', '),
-            search_index: labels,
+            search_index: [...labels],
             content: labels.join(' '),
             optimized_status: 'Object_Detection_Bypassed: False',
         };
@@ -173,11 +191,11 @@ const finishAnalysis = async (
 // ─── Main Pipeline ────────────────────────────────────────────────────────────
 
 /**
- * SEQUENTIAL VISION PIPELINE
+ * ONE PHOTO, EVERY READER AT ONCE (Scan, PDF pages)
  *
- * 1. OCR (LATIN + DEVANAGARI in parallel)   ← always runs
- * 2. Text found? → Early exit              ← object detection SKIPPED → battery saved
- * 3. No text?   → ImageLabeling fallback   ← top 3 labels at ≥60% confidence
+ * 1. OCR (Latin, plus Devanagari as ScriptPlanner plans it)
+ * 2. Text found? → its words, no labels
+ * 3. No clean text? → labels (what the photo shows), up to 7 at ≥50% confidence
  *
  * Returns a structured VisionResult with:
  *  - detection_type: 'TEXT' | 'OBJECT' | 'EMPTY'
@@ -185,15 +203,17 @@ const finishAnalysis = async (
  *  - content:        the same, space-joined, as stored and shown
  *  - optimized_status: audit string
  *
- * Words only: a photo's CLIP vector is made separately (GallerySync's vector
- * rounds, EmbeddingService.encodeImage).
+ * Words only: a photo's CLIP vector is made separately. Gallery sync reads
+ * its photos in rounds instead (`readRound`, one model at a time).
  */
 export const analyzeImage = async (originalUri: string): Promise<VisionResult> => {
     // One decode, readable screenshots, background threads (native).
     const native = await readWithPhotoReader(originalUri);
     // Its labels came from the same bitmap; asking ML Kit's file loader for
     // them would decode the full original.
-    if (native) return finishAnalysis(native.latin, native.hindi, async () => native.labels);
+    if (native) return resultOf(native.latin, native.hindi, native.labels);
+
+    // No PhotoReader (tests, the browser preview): the old path.
 
     let processUri = originalUri;
 
@@ -220,7 +240,8 @@ export const analyzeImage = async (originalUri: string): Promise<VisionResult> =
     try {
         // ── Step 1: OCR ────────────────────────────────────────────────────────────
         const { latin, hindi } = await runOCR(processUri);
-        return await finishAnalysis(latin, hindi, () => runLabeling(processUri));
+        const labels = isCleanText(wordsOf(latin, hindi)) ? [] : await runLabeling(processUri);
+        return resultOf(latin, hindi, labels);
     } finally {
         // H5 fix: delete ImageResizer temp file to prevent unbounded cache growth
         if (processUri !== originalUri) {
@@ -230,5 +251,134 @@ export const analyzeImage = async (originalUri: string): Promise<VisionResult> =
                 // Ignore — temp file may already be cleaned up
             }
         }
+    }
+};
+
+// ─── A round of photos, one model at a time ───────────────────────────────────
+
+/** One photo of a round, as its passes fill it in. */
+interface RoundPhoto {
+    uri: string;
+    plan: ScriptPlan;
+    latin: string;
+    hindi: string;
+    done: boolean;
+}
+
+const asError = (e: unknown): Error => (e instanceof Error ? e : new Error(String(e)));
+
+/** Whether the plan, with what the Latin pass found, asks for the Devanagari pass. */
+const needsDevanagari = (p: RoundPhoto): boolean =>
+    p.plan.scripts.includes('devanagari') ||
+    (p.plan.fallbackScript === 'devanagari' && p.latin.length < (p.plan.fallbackBelowChars ?? 0));
+
+/**
+ * Reads the words of a round of photos with one model in memory at a time:
+ * every photo with the Latin reader, then the photos that need it with the
+ * Devanagari reader (ScriptPlanner's plans, made for the whole round), then
+ * the photos still without clean text with the labeler, on a small copy
+ * (LABEL_SIDE). Each claim frees the model before (ModelMemory), so the
+ * readers never pile up: together they took indexing to 483 MB on the test
+ * phone. Each model loads once a round, not once a photo.
+ *
+ * `onRead(uri, result)` is called for each photo as soon as its last pass is
+ * done, in the order the passes finish them, with its result, or with an
+ * Error when it could not be read at all. A failed Devanagari or label read
+ * keeps what the photo already has. `waitForTurn()` is awaited before every
+ * read; false stops the round, and the photos not yet finished get no call.
+ * `onReading(uri)` is called right before each native read of a photo and
+ * `onReading(null)` right after it, even when it fails, so a crash inside one
+ * can be traced to the photo (IndexingRecovery).
+ * Without the native PhotoReader (tests, the browser preview) the photos are
+ * read one by one with `analyzeImage`.
+ */
+export const readRound = async (
+    uris: readonly string[],
+    onRead: (uri: string, result: VisionResult | Error) => void | Promise<void>,
+    waitForTurn: () => Promise<boolean> = async () => true,
+    onReading?: (uri: string | null) => void,
+): Promise<void> => {
+    /** One native call on `uri`, with the photo noted around it. */
+    const reading = async <T>(uri: string, read: () => Promise<T>): Promise<T> => {
+        onReading?.(uri);
+        try {
+            return await read();
+        } finally {
+            onReading?.(null);
+        }
+    };
+    const reader = photoReader();
+    if (!reader) {
+        for (const uri of uris) {
+            if (!(await waitForTurn())) return;
+            let result: VisionResult | Error;
+            try {
+                result = await reading(uri, () => analyzeImage(uri));
+            } catch (e) {
+                result = asError(e);
+            }
+            await onRead(uri, result);
+        }
+        return;
+    }
+    if (uris.length === 0) return;
+
+    const plans = await nextPlans(uris.length);
+    const photos: RoundPhoto[] = uris.map((uri, i) => ({ uri, plan: plans[i], latin: '', hindi: '', done: false }));
+    const finish = async (p: RoundPhoto, result: VisionResult | Error) => {
+        p.done = true;
+        await onRead(p.uri, result);
+    };
+    /** Finishes the photo now when its words are clean text; otherwise it waits for the labeler. */
+    const finishIfText = async (p: RoundPhoto) => {
+        if (isCleanText(wordsOf(p.latin, p.hindi))) await finish(p, resultOf(p.latin, p.hindi, []));
+    };
+
+    // Latin, every photo.
+    for (const p of photos) {
+        if (!(await waitForTurn())) return;
+        await claimModels('latin');
+        try {
+            const read = await reading(p.uri, () => reader.readText(p.uri, { scripts: ['latin'] }));
+            p.latin = scriptRead(read, 'latin')?.text?.trim() ?? '';
+        } catch (e) {
+            await finish(p, asError(e)); // can't be read at all: the caller notes the failure
+            continue;
+        }
+        if (!needsDevanagari(p)) {
+            await recordResult(null);
+            await finishIfText(p);
+        }
+    }
+
+    // Devanagari, where the plan asks for it.
+    for (const p of photos) {
+        if (p.done || !needsDevanagari(p)) continue;
+        if (!(await waitForTurn())) return;
+        await claimModels('devanagari');
+        let deva: ScriptRead | undefined;
+        try {
+            deva = scriptRead(await reading(p.uri, () => reader.readText(p.uri, { scripts: ['devanagari'] })), 'devanagari');
+        } catch (e) {
+            AppLogger.warn('VisionPipeline', 'Reading Hindi failed: keeping the English words', e);
+        }
+        await recordResult(deva ? deva.text ?? '' : null);
+        p.hindi = deva ? hindiOf(p.latin, deva) : '';
+        await finishIfText(p);
+    }
+
+    // Labels, for the photos still without clean text.
+    for (const p of photos) {
+        if (p.done) continue;
+        if (!(await waitForTurn())) return;
+        await claimModels('labels');
+        let labels: string[] = [];
+        try {
+            const read = await reading(p.uri, () => reader.readText(p.uri, { scripts: [], labelBelowChars: 1, maxSide: LABEL_SIDE }));
+            labels = (read.labels ?? []).map(l => l.text).filter(Boolean);
+        } catch (e) {
+            AppLogger.warn('VisionPipeline', 'Labelling the photo failed', e);
+        }
+        await finish(p, resultOf(p.latin, p.hindi, labels));
     }
 };

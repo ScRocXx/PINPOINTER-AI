@@ -140,6 +140,11 @@ export const setupDatabase = () => {
 
     // Enable WAL mode for 2-3x faster concurrent reads/writes during sync
     try { db.executeSync('PRAGMA journal_mode=WAL;'); } catch { }
+    // No flush to storage on every commit: in WAL mode a commit still survives
+    // the app being killed (only a power cut can lose the last few, which are
+    // read again), and indexing commits several times a photo, plus the
+    // reader's "working on" note (IndexingRecovery) around every native read.
+    try { db.executeSync('PRAGMA synchronous=NORMAL;'); } catch { }
 
     // Main data table — always required
     db.executeSync(`
@@ -366,6 +371,22 @@ const MIGRATIONS: Migration[] = [
     // VIDs, and PNRs. The Redmi test (Nov 2026) found a long number (account,
     // PNR, reference) in full in about 600 of its 15,931 stored texts.
     up: () => remaskStoredText(),
+  },
+  {
+    version: 8,
+    name: 'indexing state',
+    // Where the full photo check stopped (it was in AsyncStorage, apart from
+    // the files it describes), the file a reader is working on, and the
+    // record of each indexing run (indexingState.ts).
+    up: () => {
+      getDb().executeSync(`
+        CREATE TABLE IF NOT EXISTS indexing_state (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL,
+          updated_at INTEGER
+        ) WITHOUT ROWID;
+      `);
+    },
   },
 ];
 

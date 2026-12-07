@@ -15,8 +15,15 @@
  * - Hooks call the methods below and listen with `subscribe()`; they no
  *   longer own any loops.
  *
- * This is the seam where a native WorkManager runner can later take over, so
- * indexing survives the app being backgrounded and can wait for charging.
+ * The queue keeps running after the person leaves the app: ForegroundIndexing
+ * watches it and starts a foreground service with a quiet notification while
+ * it has work. With the app closed, the charging-time job
+ * (BackgroundIndexingTask) runs it too.
+ *
+ * Before its first job in a start of the app, it looks at what the last
+ * process left behind (IndexingRecovery: a file that crashed it, a run cut
+ * short). From getting work to running out of it is one run (RunLog), with a
+ * small "still working" record every minute.
  */
 import {
     backfillEmbeddings,
@@ -30,6 +37,8 @@ import { markChecked } from '../utils/LastChecked';
 import { rekeySearchTails } from '../utils/SearchRekey';
 import { AppLogger } from '../utils/AppLogger';
 import { isDatabaseTemporary } from '../database/connection';
+import { recoverFromLastRun } from './IndexingRecovery';
+import { beginRun, endRun, noteJob } from './RunLog';
 
 export type JobKind = 'gallery-quick' | 'gallery-quick-background' | 'gallery-deep' | 'documents' | 'backfill' | 'prune' | 'rekey';
 
@@ -77,6 +86,10 @@ class IndexingServiceImpl {
     private warnedTemporary = false;
     /** Bumped by reset(), so a runner left over from before stops. */
     private generation = 0;
+    /** Bumped by pauseAll(), so a background job that made way doesn't come back after it. */
+    private pauses = 0;
+    /** A pause stopped work during this run (RunLog: 'paused' rather than 'finished'). */
+    private pausedThisRun = false;
 
     // ─── public API ─────────────────────────────────────────────────────────
 
@@ -163,6 +176,7 @@ class IndexingServiceImpl {
             this.current.cancel.current = true;
         }
         this.dropQueued((job) => isBackground(job.kind));
+        this.pausedThisRun = true;
         this.notify();
     }
 
@@ -172,6 +186,21 @@ class IndexingServiceImpl {
             this.current.cancel.current = true;
         }
         this.dropQueued((job) => isBackground(job.kind));
+        this.pausedThisRun = true;
+        this.notify();
+    }
+
+    /**
+     * Stop everything: the running job, PDFs too, and all queued work. The
+     * Pause button in the indexing notification (ForegroundIndexing), which
+     * stands for all of it. Deep sync saves its cursor; the next check, the
+     * next app start or the charging-time job carries on.
+     */
+    pauseAll() {
+        this.pauses++;
+        if (this.current) this.current.cancel.current = true;
+        this.dropQueued(() => true);
+        this.pausedThisRun = true;
         this.notify();
     }
 
@@ -215,6 +244,7 @@ class IndexingServiceImpl {
         this.generation++;
         this.listeners.clear();
         this.progress = { galleryProcessed: 0, docsProcessed: 0, docsTotal: 0 };
+        endRun('stopped');
     }
 
     // ─── internals ──────────────────────────────────────────────────────────
@@ -247,9 +277,12 @@ class IndexingServiceImpl {
             if (this.current && isBackground(this.current.kind)) {
                 const yielding = this.current;
                 yielding.cancel.current = true;
+                const pauses = this.pauses;
                 // Any background job that made way picks up again after the user's work, from its
-                // saved place (the search-key rebuild waited for the next app start on the phone).
+                // saved place (the search-key rebuild waited for the next app start on the phone),
+                // unless everything was paused meanwhile.
                 yielding.promise.finally(() => {
+                    if (this.pauses !== pauses) return;
                     this.enqueue(yielding.kind, yielding.droppedValue, yielding.run)
                         .catch((e) => AppLogger.warn('IndexingService', `${yielding.kind} failed`, e));
                 }).catch(() => undefined);
@@ -264,9 +297,21 @@ class IndexingServiceImpl {
         if (this.pumping) return;
         this.pumping = true;
         const generation = this.generation;
+        let running = false;
         try {
+            // What the last process left behind, before this one notes any file
+            // (only waits when there is something to look at).
+            const recovering = recoverFromLastRun();
+            if (recovering) await recovering;
             let job: Job | undefined;
             while (generation === this.generation && (job = this.queue.shift())) {
+                if (!running) {
+                    running = true;
+                    this.pausedThisRun = false;
+                    beginRun(job.kind);
+                } else {
+                    noteJob(job.kind);
+                }
                 this.current = job;
                 this.notify();
                 try {
@@ -279,7 +324,11 @@ class IndexingServiceImpl {
                 }
             }
         } finally {
-            if (generation === this.generation) this.pumping = false;
+            // After a reset() (tests) the run was ended there, and a new runner may have begun its own.
+            if (generation === this.generation) {
+                if (running) endRun(this.pausedThisRun ? 'paused' : 'finished');
+                this.pumping = false;
+            }
         }
     }
 

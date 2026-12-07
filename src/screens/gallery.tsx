@@ -36,6 +36,7 @@ import { type PinpointerState, usePinpointerShared } from '../hooks/PinpointerCo
 import { usePinnedItems } from '../hooks/usePinnedItems';
 import { useScreenFocus } from '../hooks/useScreenFocus';
 import { useIndexingProgress } from '../hooks/useIndexingProgress';
+import { WAIT_TEXT } from '../services/DeviceGate';
 import { usePhotoAccess } from '../hooks/useStorageAccess';
 import { addRecentPhoto } from '../utils/RecentPhotos';
 import { noteInteraction } from '../services/InteractionGate';
@@ -164,8 +165,8 @@ const GalleryHeader: React.FC<GalleryHeaderProps> = React.memo(({ filter, access
           onAction={running ? handlePauseSync : handleResumeSync}
           note={
             running && progress.waiting
-              ? t(progress.waiting === 'heat' ? 'progress.waitHeat' : 'progress.waitBattery')
-              : t('progress.keepsGoing')
+              ? t(WAIT_TEXT[progress.waiting])
+              : t(running ? 'progress.keepsGoingAway' : 'progress.keepsGoing')
           }
           style={styles.gutter}
           testID="gallery-progress"
