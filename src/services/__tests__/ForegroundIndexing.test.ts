@@ -29,6 +29,7 @@ import { setCurrentLanguage } from '../../i18n/current';
 import { getGalleryTotalCount } from '../../utils/GallerySync';
 import { noteTimeout } from '../RunLog';
 import { prepareForWork, resumeIndexingWork } from '../BackgroundIndexingTask';
+import * as connection from '../../database/connection';
 
 jest.mock('../IndexingService', () => {
   const empty = { running: null, queued: [], galleryProcessed: 0, docsProcessed: 0, docsTotal: 0 };
@@ -565,6 +566,35 @@ describe('what native knows about the work (for the ways back in)', () => {
     await advance(IDLE_GRACE_MS * 2);
     expect(fg.setWorkLeft.mock.calls).toEqual([[true]]);
     expect(fg.stop).not.toHaveBeenCalled();
+  });
+
+  it('a start Android made without the database key reads nothing, and the work stays left for a start with it', async () => {
+    const temporary = jest.spyOn(connection, 'isDatabaseTemporary').mockReturnValue(true);
+    try {
+      app.currentState = 'background';
+      resume.mockResolvedValueOnce('failed'); // without the key, the picked-up work reads nothing
+      let ended = false;
+      runKeepAliveTask({ resume: true }).then(() => {
+        ended = true;
+      });
+      await advance(IDLE_GRACE_MS);
+      expect(ended).toBe(true);
+      expect(fg.stop).toHaveBeenCalledTimes(1); // the notification goes
+      // Native stop() marks the work done: marked left again, after it.
+      expect(fg.setWorkLeft.mock.calls).toEqual([[true]]);
+      expect(fg.setWorkLeft.mock.invocationCallOrder[0]).toBeGreaterThan(fg.stop.mock.invocationCallOrder[0]);
+    } finally {
+      temporary.mockRestore();
+    }
+  });
+
+  it('with the key, a picked-up start that finds nothing to do leaves nothing marked', async () => {
+    app.currentState = 'background';
+    resume.mockResolvedValueOnce('finished');
+    runKeepAliveTask({ resume: true });
+    await advance(IDLE_GRACE_MS);
+    expect(fg.stop).toHaveBeenCalledTimes(1); // which tells native the work is done
+    expect(fg.setWorkLeft).not.toHaveBeenCalled();
   });
 });
 
