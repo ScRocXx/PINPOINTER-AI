@@ -45,6 +45,7 @@
  */
 import { AppState, DeviceEventEmitter, NativeModules, Platform, type AppStateStatus } from 'react-native';
 import { getReadyCounts, type ReadyCounts } from '../database';
+import { isDatabaseTemporary } from '../database/connection';
 import { tNow } from '../i18n/current';
 import { AppLogger } from '../utils/AppLogger';
 import { getGalleryTotalCount } from '../utils/GallerySync';
@@ -424,8 +425,12 @@ const scheduleIdleCheck = () => {
     state.hadWork = false;
     finishTask();
     // Done, or paused: nothing to come back to (stop() says so too).
-    if (state.on) native()?.stop();
-    else if (hadWork && state.emptiedInApp) tellWorkLeft(false);
+    if (state.on) {
+      native()?.stop();
+      // No database key this start (encryption.ts): nothing could be read, so the work is
+      // still left for a start with the key. stop() cleared it; this call reaches native after it.
+      if (isDatabaseTemporary()) tellWorkLeft(true);
+    } else if (hadWork && state.emptiedInApp) tellWorkLeft(false);
   }, IDLE_GRACE_MS);
 };
 
