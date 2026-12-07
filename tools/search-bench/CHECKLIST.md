@@ -58,7 +58,7 @@ for fails. Claude keeps them in `out/device/checklist-results.md`.
 | C1 | 10,000 photos index fully | bench `index` | `ready.photos` pending = 0; `vectors` ≈ photos with CLIP; time recorded | 🤖 |
 | C2 | Speed per photo | bench index log | Recorded (p50 / p95 ms per photo); no photo stuck over 30 s | 🤖 |
 | C3 | Memory while indexing | bench samples `dumpsys meminfo` every 30 s | Peak PSS recorded; under 350 MB on a 2–3 GB phone; no `lowmemorykiller` kill in logcat | 🤖 |
-| C3b | Memory per model | `bench.js memory --voice` | Each `-off` phase is well below the phase before it (the model left memory); the `clip` peak is not the `reader` peak plus CLIP; peak under 350 MB without voice | 🤖 |
+| C3b | Memory per model | `bench.js memory --voice` | Each `-off` phase is back near `rest` (the model left memory, native heap too); the `reader` peak (indexing's round, one model at a time) is near the biggest single reader (`latin`, `devanagari`, `labels`), not their sum; the `clip` peak is not the `reader` peak plus CLIP; peak under 350 MB without voice | 🤖 |
 | C4 | Heat and battery | bench samples temperature and level | Recorded; under 42 °C | 🤖 |
 | C5 | Phone stays usable while indexing | scroll Photos, type in search during indexing | No visible stutter; indexing waits (InteractionGate) and resumes | 🤖 + 🖐 |
 | C6 | Resume after kill | force-stop at 40%, reopen | Continues from the saved cursor, doesn't restart | 🤖 |

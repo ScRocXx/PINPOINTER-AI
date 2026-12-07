@@ -1,7 +1,8 @@
 /**
- * ModelMemory: the photo readers and CLIP's image model take turns in memory,
- * indexing lets go of both while the voice model is loaded, and Android's
- * low-memory warnings free them and make indexing wait a little.
+ * ModelMemory: the photo readers (Latin, Devanagari, labels) and CLIP's image
+ * model take turns in memory, one at a time, indexing lets go of them while
+ * the voice model is loaded, and Android's low-memory warnings free them and
+ * make indexing wait a little.
  */
 import { DeviceEventEmitter, NativeModules } from 'react-native';
 
@@ -12,6 +13,7 @@ jest.mock('../../utils/AppLogger', () => ({
 import {
     LOW_MEMORY_PAUSE_MS,
     MEMORY_LOW_EVENT,
+    READERS,
     RELEASE_WAIT_MS,
     __resetModelMemory,
     claimModels,
@@ -55,30 +57,50 @@ const deferred = <T,>() => {
     return { promise, resolve };
 };
 
-describe('claimModels: the readers and the image model take turns', () => {
+describe('claimModels: one model at a time', () => {
     it('the first claim frees nothing', async () => {
-        await claimModels('reader');
+        await claimModels('latin');
         expect(release).not.toHaveBeenCalled();
         expect(unloadVision).not.toHaveBeenCalled();
     });
 
-    it('claiming the other group frees the first, once a swap', async () => {
-        await claimModels('reader');
-        await claimModels('clip');
+    it('each claim frees the model before it, once a swap', async () => {
+        await claimModels('latin');
+        await claimModels('devanagari');
+        expect(release).toHaveBeenLastCalledWith(['latin']);
+
+        await claimModels('devanagari'); // already claimed: nothing to free
         expect(release).toHaveBeenCalledTimes(1);
+
+        await claimModels('labels');
+        expect(release).toHaveBeenLastCalledWith(['devanagari']);
+        await claimModels('clip');
+        expect(release).toHaveBeenLastCalledWith(['labels']);
         expect(unloadVision).not.toHaveBeenCalled();
 
-        await claimModels('clip'); // already claimed: nothing to free
-        expect(release).toHaveBeenCalledTimes(1);
+        await claimModels('latin');
+        expect(unloadVision).toHaveBeenCalledTimes(1);
+        expect(release).toHaveBeenCalledTimes(3);
+    });
 
-        await claimModels('reader');
+    it('several models claimed together (a photo read every way) free only the rest', async () => {
+        await claimModels('clip');
+        await claimModels(READERS);
+        expect(unloadVision).toHaveBeenCalledTimes(1);
+        expect(release).not.toHaveBeenCalled();
+
+        await claimModels(['devanagari', 'labels', 'latin']); // the same models in another order
+        expect(release).not.toHaveBeenCalled();
+
+        await claimModels('latin'); // a round's Latin pass after Scan read a photo every way
+        expect(release).toHaveBeenCalledWith(['devanagari', 'labels']);
         expect(unloadVision).toHaveBeenCalledTimes(1);
     });
 
-    it('a claim returns only once the other group is freed', async () => {
+    it('a claim returns only once the model before it is freed', async () => {
         const freeing = deferred<boolean>();
         release.mockReturnValueOnce(freeing.promise);
-        await claimModels('reader');
+        await claimModels('latin');
         let claimed = false;
         const claim = claimModels('clip').then(() => {
             claimed = true;
@@ -92,13 +114,13 @@ describe('claimModels: the readers and the image model take turns', () => {
         expect(claimed).toBe(true);
     });
 
-    it('a claim of the same group waits for a free still running, so nothing loads beside it', async () => {
+    it('a claim of the same model waits for a free still running, so nothing loads beside it', async () => {
         const freeing = deferred<boolean>();
         release.mockReturnValueOnce(freeing.promise);
-        await claimModels('reader');
-        const first = claimModels('clip');
+        await claimModels('latin');
+        const first = claimModels('devanagari');
         let second = false;
-        claimModels('clip').then(() => {
+        claimModels('devanagari').then(() => {
             second = true;
         });
         await Promise.resolve();
@@ -113,21 +135,25 @@ describe('claimModels: the readers and the image model take turns', () => {
 
     it('a free that fails, or a native module that is missing, never blocks the next claim', async () => {
         release.mockRejectedValueOnce(new Error('busy'));
-        await claimModels('reader');
+        await claimModels('latin');
         await expect(claimModels('clip')).resolves.toBeUndefined();
-        expect(AppLogger.warn).toHaveBeenCalledWith('ModelMemory', 'Could not free the reader models', expect.any(Error));
+        expect(AppLogger.warn).toHaveBeenCalledWith('ModelMemory', 'Could not free the latin reader', expect.any(Error));
+
+        unloadVision.mockRejectedValueOnce(new Error('busy'));
+        await expect(claimModels('labels')).resolves.toBeUndefined();
+        expect(AppLogger.warn).toHaveBeenCalledWith('ModelMemory', 'Could not free the image model', expect.any(Error));
 
         delete modules.PhotoReader; // an older app build
-        await claimModels('reader');
         await expect(claimModels('clip')).resolves.toBeUndefined();
     });
 });
 
 describe('freeIndexingModels', () => {
-    it('frees both groups; the next claim loads its group without freeing anything more', async () => {
-        await claimModels('reader');
+    it('frees every reader and the image model; the next claim loads its model without freeing anything more', async () => {
+        await claimModels('latin');
         await freeIndexingModels();
         expect(release).toHaveBeenCalledTimes(1);
+        expect(release).toHaveBeenCalledWith(READERS);
         expect(unloadVision).toHaveBeenCalledTimes(1);
 
         await claimModels('clip');
@@ -137,8 +163,8 @@ describe('freeIndexingModels', () => {
 });
 
 describe('holdForSpeech: indexing lets go while the voice model is loaded', () => {
-    it('frees both groups and makes indexing wait until the voice model is freed', async () => {
-        await claimModels('reader');
+    it('frees every model and makes indexing wait until the voice model is freed', async () => {
+        await claimModels('latin');
         expect(isMemoryFree()).toBe(true);
 
         await holdForSpeech(true);

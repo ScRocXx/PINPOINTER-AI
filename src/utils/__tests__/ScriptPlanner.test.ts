@@ -1,6 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
-    CHECK_EVERY, FEW_LATIN_CHARS, LEARN_PHOTOS, __resetScriptPlanner, nextPlan, planFor, recordResult, withResult,
+    CHECK_EVERY, FEW_LATIN_CHARS, LEARN_PHOTOS, __resetScriptPlanner, nextPlan, nextPlans, planFor, plansFor, recordResult,
+    withResult,
 } from '../ScriptPlanner';
 
 const BOTH = { scripts: ['latin', 'devanagari'] };
@@ -22,6 +23,26 @@ describe('planFor', () => {
     it('still checks with both every so often', () => {
         expect(planFor({ planned: 300, checked: 200, withDevanagari: 1 })).toEqual(BOTH);
         expect(300 % CHECK_EVERY).toBe(0);
+    });
+});
+
+describe('plansFor: a round planned together', () => {
+    it('plans each photo as planFor would, counting on from the photos planned so far', () => {
+        const stats = { planned: 2 * CHECK_EVERY - 2, checked: 200, withDevanagari: 1 };
+        expect(plansFor(stats, 4)).toEqual([LATIN_FIRST, LATIN_FIRST, BOTH, LATIN_FIRST]);
+    });
+
+    it('a gallery still being learned is read both ways for the whole round', () => {
+        expect(plansFor({ planned: 90, checked: 90, withDevanagari: 0 }, 3)).toEqual([BOTH, BOTH, BOTH]);
+        expect(plansFor({ planned: 90, checked: 90, withDevanagari: 0 }, 0)).toEqual([]);
+    });
+
+    it('nextPlans reads the saved counts', async () => {
+        __resetScriptPlanner();
+        await AsyncStorage.setItem('ocr_script_stats', JSON.stringify({ planned: CHECK_EVERY * 30 + 1, checked: 300, withDevanagari: 0 }));
+        expect(await nextPlans(2)).toEqual([LATIN_FIRST, LATIN_FIRST]);
+        __resetScriptPlanner();
+        await AsyncStorage.removeItem('ocr_script_stats');
     });
 });
 

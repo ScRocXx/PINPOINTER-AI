@@ -6,7 +6,7 @@
  * own folder (Android/data/com.pinpointer.app/files/bench/):
  *
  *   request.json   {"cmd":"status"} | {"cmd":"index"} | {"cmd":"privacy"} | {"cmd":"search","k":100} | {"cmd":"prune"}
- *                  | {"cmd":"memory","photos":60,"voice":true}
+ *                  | {"cmd":"memory","photos":60,"voice":true,"side":1024}
  *   status.json    written every few seconds: indexing progress and counts
  *   index-done.json, privacy.json (shapes of numbers the mask missed, no digits),
  *   results.jsonl + run.json + search-done.json, prune-done.json (after `clean`: rows of deleted files removed),
@@ -28,9 +28,10 @@ import { understandQuery } from '../database';
 import { getDb, getReadDb } from '../database/connection';
 import { IndexingService } from '../services/IndexingService';
 import { encodeImage, encodeText, isTextModelReady, warmUpText, areClipModelsAvailable } from '../services/EmbeddingService';
-import { freeIndexingModels } from '../services/ModelMemory';
+import { NativeModules } from 'react-native';
+import { claimModels, freeIndexingModels } from '../services/ModelMemory';
 import { ensureSpeechModel, releaseSpeechModel } from '../services/SpeechModel';
-import { readWithPhotoReader } from '../utils/VisionPipeline';
+import { LABEL_SIDE, readRound } from '../utils/VisionPipeline';
 import { needsRescue, pictureQueryFor, rescueWords, withLookAlikes, wordResults } from '../services/SearchPipeline';
 import { getGalleryTotalCount } from '../utils/GallerySync';
 import { markFirstRunDone } from '../utils/FirstRun';
@@ -48,10 +49,12 @@ export type BenchCommand =
     | { cmd: 'privacy' }
     | { cmd: 'prune' }
     | { cmd: 'search'; queries?: string; k?: number }
-    | { cmd: 'memory'; photos: number; voice: boolean };
+    | { cmd: 'memory'; photos: number; voice: boolean; side: number };
 
 /** Photos the memory check reads and encodes when the laptop doesn't say. */
 const MEMORY_PHOTOS = 60;
+/** The memory check also reads with the Latin reader at this size (px, longer side), to see what size costs; 0 skips it. */
+const MEMORY_SIDE = 1024;
 
 /** The command in a request file, or null when it isn't one. */
 export const parseCommand = (text: string): BenchCommand | null => {
@@ -67,11 +70,12 @@ export const parseCommand = (text: string): BenchCommand | null => {
             };
         }
         if (c.cmd === 'memory') {
-            const m = c as { photos?: unknown; voice?: unknown };
+            const m = c as { photos?: unknown; voice?: unknown; side?: unknown };
             return {
                 cmd: 'memory',
                 photos: typeof m.photos === 'number' && m.photos > 0 ? Math.min(500, Math.floor(m.photos)) : MEMORY_PHOTOS,
                 voice: m.voice === true,
+                side: typeof m.side === 'number' && m.side >= 0 ? Math.min(1600, Math.floor(m.side)) : MEMORY_SIDE,
             };
         }
         return null;
@@ -276,18 +280,44 @@ const runPrune = async () => {
 const MEMORY_REST_MS = 20_000;
 const pause = (msWait: number) => new Promise<void>(resolve => setTimeout(resolve, msWait));
 
+/** One reader alone, as indexing's rounds use it (VisionPipeline.readRound). */
+const READ_ALONE = {
+    latin: { scripts: ['latin'] },
+    devanagari: { scripts: ['devanagari'] },
+    labels: { scripts: [], labelBelowChars: 1, maxSide: LABEL_SIDE },
+} as const;
+type Reader = keyof typeof READ_ALONE;
+
+/** Reads the photo with one reader only (the claim frees the others), at most `side` px when given. */
+const readAlone = async (reader: Reader, uri: string, side?: number): Promise<boolean> => {
+    const module = NativeModules.PhotoReader as { readText?: (uri: string, options: object) => Promise<unknown> } | undefined;
+    if (!module?.readText) return false;
+    await claimModels(reader);
+    try {
+        await module.readText(uri, side ? { ...READ_ALONE[reader], maxSide: side } : READ_ALONE[reader]);
+        return true;
+    } catch {
+        return false;
+    }
+};
+
 /**
  * The memory check (`bench.js memory`): what each big model costs, and that
  * they take turns. Indexing is paused first; then, with the laptop sampling
  * `dumpsys meminfo` and reading memory-phase.json:
  *
- *   rest        nothing loaded
- *   reader      the newest `photos` photos read (ML Kit Latin, Devanagari, labels)
- *   reader-off  readers freed
- *   clip        the same photos encoded (CLIP's image model; the claim frees the readers)
- *   clip-off    image model freed
- *   voice       (with `voice`) the English speech model loaded, then freed (voice-off)
+ *   rest            nothing loaded
+ *   latin           the newest `photos` photos read with ML Kit's Latin reader alone
+ *   devanagari      the same with the Devanagari reader alone
+ *   labels          the labeler alone, on small copies (as indexing labels)
+ *   latin-<side>    (unless side is 0) the Latin reader on photos drawn at most `side` px:
+ *                   what the size of the photo costs
+ *   reader          the photos read as indexing reads them: in a round, one model at a time
+ *   clip            the same photos encoded (CLIP's image model)
+ *   voice           (with `voice`) the English speech model loaded
  *
+ * Each is followed by `<phase>-off`: the models freed (a release waits for
+ * them to unload and collects the garbage), then 20 s of rest.
  * Stores nothing: no row is written. Only file counts and times leave the phone.
  */
 const runMemory = async (cmd: Extract<BenchCommand, { cmd: 'memory' }>) => {
@@ -311,15 +341,27 @@ const runMemory = async (cmd: Extract<BenchCommand, { cmd: 'memory' }>) => {
         for (const uri of uris) if (await work(uri)) done++;
         return done;
     };
+    /** A phase, then everything freed and a rest. */
+    const thenFree = async (name: string, work: () => Promise<number>) => {
+        await phase(name, work);
+        await freeIndexingModels();
+        await phase(`${name}-off`, rest);
+    };
 
     await freeIndexingModels();
     await phase('rest', rest);
-    await phase('reader', () => each(uri => readWithPhotoReader(uri)));
-    await freeIndexingModels();
-    await phase('reader-off', rest);
-    await phase('clip', () => each(uri => encodeImage(uri)));
-    await freeIndexingModels();
-    await phase('clip-off', rest);
+    for (const reader of Object.keys(READ_ALONE) as Reader[]) {
+        await thenFree(reader, () => each(uri => readAlone(reader, uri)));
+    }
+    if (cmd.side > 0) await thenFree(`latin-${cmd.side}`, () => each(uri => readAlone('latin', uri, cmd.side)));
+    await thenFree('reader', async () => {
+        let read = 0;
+        await readRound(uris, (_uri, result) => {
+            if (!(result instanceof Error)) read++;
+        });
+        return read;
+    });
+    await thenFree('clip', () => each(uri => encodeImage(uri)));
     if (cmd.voice) {
         await phase('voice', async () => ((await ensureSpeechModel('en')) ? 1 : 0) + (await rest()));
         await releaseSpeechModel();
@@ -330,6 +372,13 @@ const runMemory = async (cmd: Extract<BenchCommand, { cmd: 'memory' }>) => {
 };
 
 let busy = false;
+/**
+ * A request that didn't read as a command, left for one more look: adb may
+ * still have been writing it (bench.js now pushes it under another name and
+ * renames it, but an older copy writes it in place). Only the same text twice
+ * is reported as not a command.
+ */
+let unreadable: string | null = null;
 
 const handle = async (cmd: BenchCommand) => {
     if (cmd.cmd === 'index') await runIndex();
@@ -351,8 +400,13 @@ export const startBench = (): (() => void) => {
             const request = `${BENCH_DIR}/request.json`;
             if (await RNFS.exists(request)) {
                 const text = await RNFS.readFile(request, 'utf8');
-                await RNFS.unlink(request);
                 const cmd = parseCommand(text);
+                if (!cmd && text !== unreadable) {
+                    unreadable = text; // maybe half written: look again at the next poll
+                    return;
+                }
+                unreadable = null;
+                await RNFS.unlink(request);
                 if (cmd) {
                     AppLogger.info('Bench', `Running ${cmd.cmd}`);
                     await handle(cmd);
