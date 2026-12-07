@@ -185,6 +185,7 @@ class MockDB {
     target.documents = this.documents.map((r) => ({ ...r }));
     target.vectors = this.vectors.map((v) => ({ ...v, embedding: copyBlob(v.embedding) }));
     target.files = new Map([...this.files].map(([k, v]) => [k, { ...v }]));
+    target.state = new Map([...this.state].map(([k, v]) => [k, { ...v }]));
     target._autoId = this._autoId;
     target.cipher = cipher;
     target._written = true;
@@ -272,6 +273,7 @@ class MockDB {
       document_index: this.documents.length,
       files: this.files.size,
       fts_index_docsize: this.documents.length,
+      indexing_state: this.state.size,
       vec_index_rowids: this.vectors.length,
     };
   }

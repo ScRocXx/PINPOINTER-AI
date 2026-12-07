@@ -17,6 +17,7 @@
  */
 import { AppState, DeviceEventEmitter, NativeModules, Platform } from 'react-native';
 import { setupDatabase } from '../database';
+import { isDatabaseTemporary } from '../database/connection';
 import { loadSavedCursor } from '../utils/GallerySync';
 import { AppLogger } from '../utils/AppLogger';
 import { hasPhotoAccess } from '../utils/StoragePermissions';
@@ -87,6 +88,9 @@ const runWork = async (budgetMs: number | null, jobStop: boolean): Promise<WorkR
 
     try {
         prepareForWork(); // the app's mount effect doesn't run in a headless start
+        // No database key this start (encryption.ts): nothing read could be kept, and the
+        // "Tap to keep reading" note would only lead back here. The next start tries again.
+        if (isDatabaseTemporary()) return { outcome: 'failed', photosLeft: false };
         const cursor = await loadSavedCursor();
         const { processed, wasCancelled } = await IndexingService.deepGallerySync(undefined, cursor);
         AppLogger.info('BackgroundIndexing', `Gallery pass: ${processed} photos${wasCancelled ? ' (paused)' : ''}`);

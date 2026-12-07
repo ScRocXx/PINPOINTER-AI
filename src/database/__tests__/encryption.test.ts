@@ -37,6 +37,7 @@ import {
 import { getDocumentByPath, getIndexedCount, indexDocument } from '../documents';
 import { getEmbedding, getEmbeddingCount, indexEmbedding } from '../vectors';
 import { getReadyCounts, markEmbedDone, markOcrDone, noteFileSeen } from '../fileState';
+import { readIndexingState, writeIndexingState } from '../indexingState';
 import { searchDocuments } from '../search';
 import { AppLogger } from '../../utils/AppLogger';
 
@@ -150,7 +151,10 @@ const start = (withNative = true) => {
 
 const vector = (seed: number) => Float32Array.from({ length: 8 }, (_, i) => seed + i / 10);
 
-/** An install from before encryption: plain pinpoint.db with photos, a paper, vectors and file states. */
+/** Where the old install's full photo check stopped (indexing_state). */
+const CURSOR = 'content://media/external/images/media/4711';
+
+/** An install from before encryption: plain pinpoint.db with photos, a paper, vectors, file states and the photo check's place. */
 const makeOldDatabase = () => {
   start(false);
   const photo1 = indexDocument(null, 'Electricity bill amount 1240', '/photos/bill.jpg', 'IMAGE', 'TEXT')!;
@@ -165,6 +169,7 @@ const makeOldDatabase = () => {
   }
   noteFileSeen('/docs/ration.pdf', 'DOCUMENT', 1);
   markOcrDone('/docs/ration.pdf', 'DOCUMENT');
+  writeIndexingState('gallery_cursor', CURSOR);
   const before = {
     documents: getIndexedCount(),
     vectors: getEmbeddingCount(),
@@ -291,7 +296,8 @@ describe('moving an old plain database', () => {
     expect(Array.from(getEmbedding(before.photo2)!)).toEqual(Array.from(vector(2)));
     expect(getDocumentByPath('/docs/ration.pdf')?.title).toBe('Ration card');
     expect(searchDocuments('electricity').map(d => d.filePath)).toEqual(['/photos/bill.jpg']);
-    // Nothing is read again: every file is already done.
+    // Nothing is read again: every file is already done, and the photo check carries on where it was.
+    expect(readIndexingState('gallery_cursor')).toBe(CURSOR);
     expect(noteFileSeen('/photos/bill.jpg', 'IMAGE', 1)).toEqual({ ocr: false, embed: false });
     expect(noteFileSeen('/docs/ration.pdf', 'DOCUMENT', 1)).toEqual({ ocr: false, embed: false });
     expect(fake.clearMoveAttempts).toHaveBeenCalled();

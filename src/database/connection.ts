@@ -17,7 +17,7 @@ let _db: ReturnType<typeof open> | null = null;
  * Which file the connections open, and its key (encryption.ts). Chosen once,
  * at the first getDb(), which also does the one-time move of an old plain
  * database into the encrypted one, whoever asks first (the app, the
- * charging-time job, the bench).
+ * charging-time job, the indexing service Android restarted, the bench).
  */
 let _target: DatabaseTarget | null = null;
 

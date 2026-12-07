@@ -14,6 +14,7 @@ import {
 } from '../BackgroundIndexingTask';
 import { IndexingService } from '../IndexingService';
 import { setupDatabase } from '../../database';
+import * as connection from '../../database/connection';
 import { loadSavedCursor } from '../../utils/GallerySync';
 
 jest.mock('../IndexingService', () => ({
@@ -232,6 +233,21 @@ describe('what is left after a charging run (the ways back into indexing)', () =
     await expect(runBackgroundIndexing()).resolves.toBe('failed');
     expect(carryOn.setWorkLeft).not.toHaveBeenCalled();
     expect(carryOn.offerKeepReading).not.toHaveBeenCalled();
+  });
+
+  test('a start without the database key reads nothing and offers no note (nothing could be kept)', async () => {
+    // encryption.ts: Keystore gave no key for the encrypted file, so this start works in memory.
+    const temporary = jest.spyOn(connection, 'isDatabaseTemporary').mockReturnValue(true);
+    try {
+      await expect(runBackgroundIndexing({ budgetMs: 1000 })).resolves.toBe('failed');
+      await expect(resumeIndexingWork()).resolves.toBe('failed');
+      expect(setupDatabase).toHaveBeenCalled();
+      expect(deep).not.toHaveBeenCalled();
+      expect(carryOn.offerKeepReading).not.toHaveBeenCalled();
+      expect(carryOn.setWorkLeft).not.toHaveBeenCalled();
+    } finally {
+      temporary.mockRestore();
+    }
   });
 });
 
