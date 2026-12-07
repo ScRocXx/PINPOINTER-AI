@@ -34,8 +34,11 @@ export {
   findTwin,
   findTwinWithVector,
   fingerprintsFor,
+  markStageDied,
 } from './fileState';
 export type { FileKind, FileState, PendingWork, ReadyCounts, Stage, StageStatus } from './fileState';
+export { readIndexingState, writeIndexingState, readIndexingJson, writeIndexingJson } from './indexingState';
+export type { IndexingStateKey } from './indexingState';
 export { beginTransaction, commitTransaction, rollbackTransaction } from './transactions';
 export { searchDocuments, searchDocumentsAsync, understandQuery, listNewest } from './search';
 export type { QueryMeaning } from './search';

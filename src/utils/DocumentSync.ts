@@ -14,6 +14,7 @@ import { AppLogger } from './AppLogger';
 import { isQuiet, waitForQuiet } from '../services/InteractionGate';
 import { isDeviceOk, waitForDeviceOk } from '../services/DeviceGate';
 import { isMemoryFree, waitForMemory } from '../services/ModelMemory';
+import { doneWorking, workingOn } from '../services/IndexingRecovery';
 
 const MAX_DEPTH = 4;
 
@@ -119,7 +120,13 @@ export const performDocumentSync = async (
         // No transaction here: the pipeline awaits OCR for seconds, and its
         // only write is one synchronous indexDocument call at the end.
         try {
-            await processPDF(fileUri);
+            // A crash inside the PDF's pages is traced to it at the next start (IndexingRecovery).
+            workingOn(fileUri, 'DOCUMENT', 'ocr');
+            try {
+                await processPDF(fileUri);
+            } finally {
+                doneWorking();
+            }
             // The pipeline logs and swallows save errors, so check the row landed.
             if (!isFileIndexed(fileUri)) throw new Error('PDF row was not written');
             // "pichhle mahine ka bill": the paper dates from when the file last changed.

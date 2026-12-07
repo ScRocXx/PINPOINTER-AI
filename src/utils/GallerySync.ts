@@ -4,6 +4,7 @@ import {
     indexDocument, beginTransaction, commitTransaction, rollbackTransaction, indexEmbedding,
     getImagesMissingEmbeddings, getDocumentId, noteFileSeen, markOcrDone, markEmbedDone, markStageFailed,
     setFingerprint, findTwin, findTwinWithVector, getDocumentByPath, getEmbedding, getFileState,
+    countCheckedFiles, readIndexingState, writeIndexingState,
 } from '../database';
 import { NO_TEXT } from '../database/documents';
 import { CURRENT_EMBED_MODEL } from '../database/fileState';
@@ -13,6 +14,7 @@ import { readRound, type VisionResult } from './VisionPipeline';
 import { isQuiet, waitForQuiet } from '../services/InteractionGate';
 import { isDeviceOk, waitForDeviceOk } from '../services/DeviceGate';
 import { isMemoryFree, waitForMemory } from '../services/ModelMemory';
+import { doneWorking, workingOn } from '../services/IndexingRecovery';
 import { AppLogger } from './AppLogger';
 
 /** Max photos processed in the quick sync pass (fast cap for UI loading). */
@@ -23,37 +25,44 @@ const DEEP_BATCH_SIZE = 10;          // Smaller batches for deep sync (memory sa
 const QUICK_BATCH_SIZE = 50;         // Larger batches for quick sync (no sleep needed)
 const DEEP_SLEEP_MS = 200;           // Sleep between deep sync batches
 
-const CURSOR_KEY = 'gallery_sync_cursor';
+/** Where the full photo check kept its place before it moved into the database (indexing_state). */
+const OLD_CURSOR_KEY = 'gallery_sync_cursor';
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-const saveCursor = async (cursor: string | undefined) => {
-    try {
-        if (cursor) await AsyncStorage.setItem(CURSOR_KEY, cursor);
-        else await AsyncStorage.removeItem(CURSOR_KEY);
-    } catch (e) {
-        AppLogger.warn('GallerySync', 'Failed to save cursor', e);
-    }
-};
+/**
+ * Saves where the full photo check carries on, in the database next to the
+ * files table (indexing_state). Deep sync saves it only once every photo it
+ * has looked at is handled, after their rows are written, so it is never
+ * ahead of them: a kill at any moment costs a second look at one round's
+ * photos at most (a database read each), never a skipped photo.
+ */
+const saveCursor = (cursor: string | undefined) => writeIndexingState('gallery_cursor', cursor || null);
 
-/** Load the persisted gallery-sync cursor (photo id to resume from). */
-export const loadSavedCursor = async (): Promise<string | undefined> => {
+/**
+ * One time after the update: takes over the place AsyncStorage kept. Only
+ * next to the photos it was saved with: a database that holds no read photo
+ * (new, or cleared) starts from the top instead of skipping the newest ones.
+ */
+const adoptOldCursor = async (): Promise<string | undefined> => {
     try {
-        const val = await AsyncStorage.getItem(CURSOR_KEY);
-        return val ?? undefined;
+        const old = await AsyncStorage.getItem(OLD_CURSOR_KEY);
+        if (old == null) return undefined;
+        await AsyncStorage.removeItem(OLD_CURSOR_KEY);
+        if (countCheckedFiles('IMAGE') === 0) return undefined;
+        saveCursor(old);
+        return old;
     } catch (e) {
-        AppLogger.warn('GallerySync', 'Failed to load cursor', e);
+        AppLogger.warn('GallerySync', 'Could not read the place saved before the update', e);
         return undefined;
     }
 };
 
-/** Clear the persisted gallery-sync cursor so the next sync starts over. */
-export const clearSyncCursor = async () => {
-    try {
-        await AsyncStorage.removeItem(CURSOR_KEY);
-    } catch (e) {
-        AppLogger.warn('GallerySync', 'Failed to clear cursor', e);
-    }
-};
+/** The saved gallery-sync cursor (photo id to resume from). */
+export const loadSavedCursor = async (): Promise<string | undefined> =>
+    readIndexingState('gallery_cursor') || (await adoptOldCursor());
+
+/** Clear the saved gallery-sync cursor so the next sync starts over. */
+export const clearSyncCursor = async () => saveCursor(undefined);
 
 // ─── Per-photo pipeline ─────────────────────────────────────────────────────
 
@@ -241,6 +250,8 @@ const readPhotos = async (
             }
         },
         () => waitForTurn(cancelRef),
+        // A crash inside a read is traced to the photo at the next start (IndexingRecovery).
+        uri => (uri ? workingOn(uri, 'IMAGE', 'ocr') : doneWorking()),
     );
 };
 
@@ -314,7 +325,14 @@ const embedPhoto = async (uri: string, knownDocId?: number): Promise<PhotoOutcom
         return 'failed';
     }
     if (vectorFromTwin(uri, docId)) return 'embedded';
-    const embedding = await encodeImage(uri);
+    // A crash inside the encoder is traced to the photo at the next start (IndexingRecovery).
+    workingOn(uri, 'IMAGE', 'embed');
+    let embedding: Float32Array | null;
+    try {
+        embedding = await encodeImage(uri);
+    } finally {
+        doneWorking();
+    }
     return recordEmbedding(uri, docId, embedding) ? 'embedded' : 'failed';
 };
 
@@ -514,10 +532,10 @@ export const performQuickSyncBackground = async (
  * DEEP SYNC — processes ALL photos.
  * Batches of 10 with 200ms sleep between batches (memory safe for 10k+ galleries),
  * in rounds (`photoRounds`: words one model at a time, then their vectors).
- * Crash-resumable via AsyncStorage cursor: it moves on only once a round is
- * done, so a stop or a crash never skips photos whose words weren't read
- * (looking at a photo again is cheap). Vectors a stop or a crash left out are
- * found by the backfill.
+ * Crash-resumable via a cursor in the database (`saveCursor`): it moves on
+ * only once a round is done, so a stop or a crash never skips photos whose
+ * words weren't read (looking at a photo again is cheap). Vectors a stop or a
+ * crash left out are found by the backfill.
  */
 export const performFullGallerySync = async (
     onProgress: (count: number, uri?: string) => void,
@@ -532,7 +550,7 @@ export const performFullGallerySync = async (
     // Counted as each photo's words are done, so "120 of 2,400" moves while a round reads.
     const rounds = photoRounds(cancelRef, uri => onProgress(++totalProcessed, uri));
     const stop = async () => {
-        await saveCursor(safeCursor);
+        saveCursor(safeCursor);
         return { processed: totalProcessed, wasCancelled: true };
     };
 
@@ -562,7 +580,7 @@ export const performFullGallerySync = async (
             if (cancelRef?.current) return await stop();
             if (rounds.isEmpty()) {
                 safeCursor = after;
-                await saveCursor(safeCursor);
+                saveCursor(safeCursor);
             }
             await sleep(DEEP_SLEEP_MS);
         }
@@ -570,10 +588,10 @@ export const performFullGallerySync = async (
         // The last round.
         if (!cancelRef?.current) await rounds.finish();
         if (cancelRef?.current) return await stop();
-        await clearSyncCursor();
+        saveCursor(undefined);
         return { processed: totalProcessed, wasCancelled: false };
     } catch (error) {
-        await saveCursor(safeCursor);
+        saveCursor(safeCursor);
         throw error;
     }
 };

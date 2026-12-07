@@ -25,6 +25,7 @@ import { __resetDeviceGate, refreshDeviceState, type DeviceState } from '../Devi
 import { en, hi } from '../../i18n/strings';
 import { setCurrentLanguage } from '../../i18n/current';
 import { getGalleryTotalCount } from '../../utils/GallerySync';
+import { noteTimeout } from '../RunLog';
 
 jest.mock('../IndexingService', () => {
   const empty = { running: null, queued: [], galleryProcessed: 0, docsProcessed: 0, docsTotal: 0 };
@@ -50,6 +51,7 @@ jest.mock('../IndexingService', () => {
   };
 });
 jest.mock('../../database', () => ({ getReadyCounts: jest.fn(() => ({ photos: 1240, papers: 3 })) }));
+jest.mock('../RunLog', () => ({ noteTimeout: jest.fn() }));
 jest.mock('../../utils/GallerySync', () => ({ getGalleryTotalCount: jest.fn(async () => 7800) }));
 jest.mock('../../utils/AppLogger', () => ({
   AppLogger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() },
@@ -422,6 +424,7 @@ describe('ending', () => {
     await goTo('background');
     await fromService('timeout');
     expect(queue.pauseAll).not.toHaveBeenCalled(); // the work just waits
+    expect(noteTimeout).toHaveBeenCalledTimes(1); // and the run log says why
     await advance(RETRY_AFTER_MS * 2);
     queue.__set({ galleryProcessed: 5 });
     await advance(START_AFTER_MS);

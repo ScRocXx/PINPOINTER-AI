@@ -14,6 +14,11 @@ import {
 } from '../../utils/GallerySync';
 import { performDocumentSync } from '../../utils/DocumentSync';
 import { rekeySearchTails } from '../../utils/SearchRekey';
+import { NativeModules } from 'react-native';
+import { getFileState, noteFileSeen } from '../../database/fileState';
+import { readIndexingJson, readIndexingState, writeIndexingJson } from '../../database/indexingState';
+import { __resetIndexingRecovery } from '../IndexingRecovery';
+import { isRunOpen, lastRuns } from '../RunLog';
 
 jest.mock('../../utils/GallerySync', () => ({
   backfillEmbeddings: jest.fn(),
@@ -364,5 +369,67 @@ describe('subscribe', () => {
 
     expect(seen.some((s) => s.docsProcessed === 1 && s.docsTotal === 2)).toBe(true);
     expect(IndexingService.getSnapshot()).toMatchObject({ docsProcessed: 0, docsTotal: 0 });
+  });
+});
+
+describe('surviving a sudden stop', () => {
+  const scheduler = NativeModules.IndexingScheduler as { howProcessEnded: jest.Mock };
+  const PHOTO = 'content://media/external/images/media/9';
+
+  afterAll(() => IndexingService.reset());
+
+  test('before its first job, it looks at what the last process left behind', async () => {
+    __resetIndexingRecovery();
+    noteFileSeen(PHOTO, 'IMAGE', 1);
+    writeIndexingJson('working_on', { uri: PHOTO, kind: 'IMAGE', stage: 'ocr', at: Date.now() - 10_000, pid: 77 });
+    const order: string[] = [];
+    scheduler.howProcessEnded.mockImplementationOnce(async () => {
+      order.push('asked Android');
+      return { bootedAt: 0, reason: 'crash-native', at: Date.now() - 5_000 };
+    });
+    deep.mockImplementation(async () => {
+      order.push('job');
+      return { processed: 0, wasCancelled: false };
+    });
+
+    await IndexingService.deepGallerySync();
+
+    expect(order).toEqual(['asked Android', 'job']);
+    expect(getFileState(PHOTO)).toMatchObject({ ocr_status: 'failed', attempts: 2 });
+    expect(readIndexingState('working_on')).toBeNull();
+  });
+
+  test('from getting work to running out of it is one run; a pause ends it as paused', async () => {
+    const d = gate({ processed: 3, wasCancelled: true });
+    deep.mockImplementation(d.impl);
+
+    const done = IndexingService.deepGallerySync();
+    await settle();
+    expect(isRunOpen()).toBe(true);
+    expect(readIndexingJson('run')).toMatchObject({ job: 'gallery-deep', pid: 4242 });
+
+    IndexingService.pause();
+    d.release();
+    await done;
+    await settle();
+
+    expect(isRunOpen()).toBe(false);
+    const runs = lastRuns();
+    expect(runs[runs.length - 1]).toMatchObject({ how: 'paused', job: 'gallery-deep' });
+  });
+
+  test('a later job joins the open run', async () => {
+    const d = gate({ processed: 0, wasCancelled: false });
+    deep.mockImplementation(d.impl);
+
+    const first = IndexingService.deepGallerySync();
+    const second = IndexingService.documentSync();
+    await settle();
+    d.release();
+    await Promise.all([first, second]);
+    await settle();
+
+    expect(isRunOpen()).toBe(false);
+    expect(readIndexingJson('run')).toBeNull();
   });
 });
