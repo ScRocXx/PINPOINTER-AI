@@ -19,6 +19,7 @@ import {
   leftOpenRun,
   noteJob,
   noteTimeout,
+  onRunClosed,
   type OpenRun,
 } from '../RunLog';
 import { AppLogger } from '../../utils/AppLogger';
@@ -161,6 +162,39 @@ describe('a run an earlier process left open', () => {
     writeIndexingJson('run', left);
     expect(closeLeftOpenRun('unknown', null, null)).toMatchObject({ ended: left.at, how: 'unknown' });
     expect(lastRuns()[0]).not.toHaveProperty('reason');
+  });
+
+  test('keeps what Android said about the process: how visible it was, and its words (short)', () => {
+    writeIndexingJson('run', left);
+    const record = closeLeftOpenRun('killed', 'other', T0 - 30_000, { importance: 125, description: `OneKeyClean ${'x'.repeat(300)}` });
+    expect(record).toMatchObject({ how: 'killed', reason: 'other', importance: 125 });
+    expect(record?.description).toHaveLength(160);
+    expect(lastRuns()[0]).toEqual(record);
+
+    writeIndexingJson('run', left);
+    expect(closeLeftOpenRun('killed', 'other', T0, { importance: null, description: null })).not.toHaveProperty('importance');
+    expect(lastRuns()[1]).not.toHaveProperty('description');
+  });
+
+  test('tells whoever listens about each run it closes (the kill check looks again)', () => {
+    const heard: unknown[] = [];
+    const stop = onRunClosed(record => heard.push(record));
+    const broken = onRunClosed(() => {
+      throw new Error('listener broke');
+    });
+    jest.spyOn(AppLogger, 'warn').mockImplementation(() => {});
+
+    writeIndexingJson('run', left);
+    const record = closeLeftOpenRun('killed', 'signaled', T0, { importance: 125, description: null });
+    expect(heard).toEqual([record]);
+    expect(AppLogger.warn).toHaveBeenCalledWith('RunLog', 'Could not tell about the closed run', expect.any(Error));
+
+    expect(closeLeftOpenRun('killed', null, null)).toBeNull(); // nothing left open: nobody hears
+    stop();
+    broken();
+    writeIndexingJson('run', left);
+    closeLeftOpenRun('killed', 'other', T0, null);
+    expect(heard).toHaveLength(1);
   });
 });
 

@@ -20,6 +20,7 @@ import { Colors, GUTTER, Radius, Space, Tints } from '../../theme';
 import type { CollectionId } from '../../utils/Collections';
 import type { PinnedItem } from '../../utils/PinnedItems';
 import type { CollectionTileState } from '../../hooks/useHomeOverview';
+import { KeepWorkingCard } from '../../components/KeepWorkingCard';
 import { CollectionTile, ImportantShelf, RecentRow, TILE_ORDER } from './HomeParts';
 
 /** Newest photos a quick check looks at (GallerySync's QUICK_SYNC_LIMIT). */
@@ -73,6 +74,12 @@ export interface HomeViewProps {
 
   recent: string[];
   onOpenPhoto: (uri: string) => void;
+
+  /**
+   * The phone keeps stopping Pinpointer while it gets photos ready
+   * (PhoneStops): the card with Fix it and Not now, under the progress.
+   */
+  keepWorking?: { onFix: () => void; onNotNow: () => void } | null;
 
   /** For the greeting. Defaults to now (injectable for tests and previews). */
   now?: Date;
@@ -250,6 +257,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenPinned,
   recent,
   onOpenPhoto,
+  keepWorking,
   now,
 }) => {
   const { t } = useStrings();
@@ -320,6 +328,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <Reveal index={3} style={styles.gutter}>
           <HomeStatusArea photos={photos} papers={papers} onCheck={onCheck} onPause={onPause} onResume={onResume} />
         </Reveal>
+
+        {keepWorking ? (
+          <KeepWorkingCard onFix={keepWorking.onFix} onNotNow={keepWorking.onNotNow} style={styles.gutter} />
+        ) : null}
 
         <View style={styles.section}>
           <AppText variant="heading" accessibilityRole="header" style={styles.sectionTitle}>

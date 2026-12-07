@@ -105,6 +105,24 @@ describe('when you leave the app', () => {
     await fireEvent.press(screen.getByTestId('settings-notifications'));
     expect(mockNotify.allow).toHaveBeenCalledTimes(1);
   });
+
+  it('opens the steps for a phone that stops Pinpointer, any time', async () => {
+    await renderSettings();
+    expect(screen.getByText(en['settings.keepWorking'])).toBeTruthy();
+    expect(screen.getByText(en['settings.keepWorkingBody'])).toBeTruthy();
+    expect(screen.queryByTestId('keep-working-sheet')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('settings-keep-working'));
+    await act(async () => {});
+    expect(screen.getByRole('header', { name: en['keep.title'] })).toBeTruthy();
+    expect(screen.getByText(en['keep.step1'])).toBeTruthy();
+    await fireEvent.press(screen.getByTestId('keep-working-done'));
+    // The sheet slides away (Duration.quick), then leaves.
+    await act(async () => {
+      await new Promise(resolve => setTimeout(resolve, 400));
+    });
+    expect(screen.queryByTestId('keep-working-steps')).toBeNull();
+  });
 });
 
 describe('what Pinpointer can see', () => {

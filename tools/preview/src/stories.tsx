@@ -30,6 +30,7 @@ import {
 import { useStrings } from '../../../src/i18n';
 import { Colors, GUTTER, Space } from '../../../src/theme';
 import { SettingsView } from '../../../src/screens/SettingsView';
+import { KeepWorkingSheetView } from '../../../src/components/KeepWorkingSheetView';
 import { WelcomeStep } from '../../../src/screens/firstRun/WelcomeStep';
 import { PhotosStep } from '../../../src/screens/firstRun/PhotosStep';
 import { FilesStep } from '../../../src/screens/firstRun/FilesStep';
@@ -274,6 +275,7 @@ const settings = () => (
       onChangePapers={noop}
       onChangeNotifications={noop}
       onOpenHelpers={noop}
+      onOpenKeepWorking={noop}
     />
   </WithTabs>
 );
@@ -288,7 +290,35 @@ const models = () => (
       onChangePapers={noop}
       onChangeNotifications={noop}
       onOpenHelpers={noop}
+      onOpenKeepWorking={noop}
       sheet={<ModelSheetView visible voice="ready" photo="missing" onPrepare={noop} onClose={noop} />}
+    />
+  </WithTabs>
+);
+
+/** "Let Pinpointer keep working" over Settings: a Redmi with battery saving still on, or a Samsung with it off. */
+const keepWorking = (maker: 'xiaomi' | 'samsung', batteryFree: boolean) => () => (
+  <WithTabs active="settings">
+    <SettingsView
+      photoAccess="full"
+      docAccess="all"
+      voice="ready"
+      notifications="on"
+      onChangePhotos={noop}
+      onChangePapers={noop}
+      onChangeNotifications={noop}
+      onOpenHelpers={noop}
+      onOpenKeepWorking={noop}
+      sheet={
+        <KeepWorkingSheetView
+          visible
+          maker={maker}
+          batteryFree={batteryFree}
+          onOpenSettings={noop}
+          onOpenBatteryList={noop}
+          onClose={noop}
+        />
+      }
     />
   </WithTabs>
 );
@@ -599,6 +629,19 @@ const homeRunning = () => (
     />
   </WithTabs>
 );
+/** The phone stopped Pinpointer twice while it read photos: the card under the progress. */
+const homeKeepWorking = () => (
+  <WithTabs active="home">
+    <HomeView
+      {...homeProps({
+        photos: { running: false, paused: false, quick: false, processed: 0, checked: 1240, total: 3400, lastChecked: Date.now() - 5 * 3600 * 1000 },
+        keepWorking: { onFix: nothing, onNotNow: nothing },
+        pinned: [],
+        recent: [],
+      })}
+    />
+  </WithTabs>
+);
 const HOUR = 3600 * 1000;
 /** Search results as the viewer gets them: each photo with its stored (masked) words. */
 const VIEWER_RESULTS = [
@@ -631,6 +674,9 @@ export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render:
   settings: { title: 'Settings', lang: 'en', render: settings },
   'settings-hi': { title: 'Settings (Hindi)', lang: 'hi', render: settings },
   models: { title: 'Voice and photo search sheet', lang: 'en', render: models },
+  'keep-working': { title: 'Keep working: steps for a Redmi, battery saving on', lang: 'en', render: keepWorking('xiaomi', false) },
+  'keep-working-hi': { title: 'Keep working: steps for a Redmi (Hindi)', lang: 'hi', render: keepWorking('xiaomi', false) },
+  'keep-working-samsung': { title: 'Keep working: steps for a Samsung, battery saving off', lang: 'en', render: keepWorking('samsung', true) },
   'models-hi': { title: 'Voice and photo search sheet (Hindi)', lang: 'hi', render: models },
   welcome: { title: 'First run: welcome', lang: 'en', render: welcome },
   'welcome-hi': { title: 'First run: welcome (Hindi)', lang: 'hi', render: welcome },
@@ -649,6 +695,8 @@ export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render:
   home: { title: 'Home', lang: 'en', render: home },
   'home-hi': { title: 'Home (Hindi)', lang: 'hi', render: home },
   'home-running': { title: 'Home: getting photos ready', lang: 'en', render: homeRunning },
+  'home-keep-working': { title: 'Home: the phone keeps stopping Pinpointer', lang: 'en', render: homeKeepWorking },
+  'home-keep-working-hi': { title: 'Home: the phone keeps stopping Pinpointer (Hindi)', lang: 'hi', render: homeKeepWorking },
   viewer: { title: 'Photo viewer: a PAN card found by search', lang: 'en', render: viewer },
   'viewer-hi': { title: 'Photo viewer (Hindi)', lang: 'hi', render: viewerHi },
   'viewer-bill': { title: 'Photo viewer: a bill', lang: 'en', render: viewerBill },
