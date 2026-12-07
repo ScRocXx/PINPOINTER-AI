@@ -62,7 +62,7 @@ for fails. Claude keeps them in `out/device/checklist-results.md`.
 | C4 | Heat and battery | bench samples temperature and level | Recorded; under 42 °C | 🤖 |
 | C5 | Phone stays usable while indexing | scroll Photos, type in search during indexing | No visible stutter; indexing waits (InteractionGate) and resumes | 🤖 + 🖐 |
 | C6 | Resume after kill | force-stop at 40%, reopen | Continues from the saved cursor, doesn't restart | 🤖 |
-| C7 | Resume after reboot | reboot mid-index | Charging job (C8) or next open continues | 🤖 |
+| C7 | Resume after reboot | reboot mid-index | Comes back by itself after unlocking (C27); if not, the charging job (C8) or the next open continues | 🤖 |
 | C8 | Charging-time job | `cmd jobscheduler run -f com.pinpointer.app 4711` | Runs deep sync → prune → rekey → backfill; stops after 8 min; logs show it | 🤖 |
 | C9 | Job stops on unplug | `dumpsys battery unplug` during the job | Stops promptly, saves progress | 🤖 |
 | C10 | Job only when charging | `dumpsys jobscheduler` | Constraints: charging, battery not low, storage not low, persisted | 🤖 |
@@ -75,6 +75,22 @@ for fails. Claude keeps them in `out/device/checklist-results.md`.
 | C17 | Limited photo access | allow 20 photos only | Only those indexed; counts say so; prune doesn't delete others | 🤖 |
 | C18 | Storage nearly full | fill storage to < 200 MB | No crash; indexing pauses or fails gracefully with a plain note | 🤖 |
 | C19 | Rekey after a keys version bump | install a build with a higher `SEARCH_KEYS_VERSION` | Old rows rebuilt in the background; search works during it | 🤖 |
+
+Indexing in the background (P25: the quiet notification, crash safety, coming back after a stop). Logs: `adb logcat -s IndexingForeground IndexingJob IndexingBoot IndexingWork KeepReadingNote` and `adb logcat | grep IndexingRecovery`. `am crash` counts as a crash against the photo being read: use the test gallery.
+
+| # | Check | How | Pass when | Who |
+|---|---|---|---|---|
+| C20 | Keeps going after leaving the app | start a full check, press Home, screen off for 10 min | A quiet notification "Getting your photos ready · n of N" (no sound, no pop-up); the count rises with the screen off; `dumpsys activity services com.pinpointer.app` shows the foreground service, type mediaProcessing (Android 15+) or dataSync | 🤖 + 🖐 |
+| C21 | Pause in the notification | tap Pause; then run the charging job (C8) | Everything stops; the job skips its run ("paused by the person"); opening the app carries on | 🤖 + 🖐 |
+| C22 | Half a battery with the app closed | `dumpsys battery unplug`, `dumpsys battery set level 45`, app closed | The notification says to plug in the charger; no photo read; `dumpsys battery reset` and it goes on | 🤖 |
+| C23 | Android 15's 6 hours a day | the `FGS_INTRODUCE_TIME_LIMITS` commands (1 minute), app closed | After a minute the service stops without a crash and "Tap to keep reading your photos" appears; a tap opens the app and the work goes on | 🤖 + 🖐 |
+| C24 | A photo that crashes the app | `am crash com.pinpointer.app` twice while the same photo is read | That photo is skipped after the second time ("failed"); the next start doesn't crash on it; the run log says `crashed` | 🤖 |
+| C25 | Run log | kill or reboot mid-index, start again | One `[IndexingRecovery]` line per run: how it ended (killed with Android's reason, phone-restarted…), photos and papers done | 🤖 |
+| C26 | Comes back after Android closes the app | app closed, work going, `am crash com.pinpointer.app` (or memory pressure) | Android 11 and older, or battery optimisation off: the service comes back and indexing goes on. Android 12+ with it on: "Tap to keep reading your photos" appears, and a tap carries on | 🤖 + 🖐 |
+| C27 | Comes back after a restart | `adb reboot` mid-index, app closed | After unlocking, the notification comes back and indexing goes on from its place (Xiaomi: only with Autostart allowed) | 🤖 |
+| C28 | Comes back after an update | `adb install -r` a new build mid-index | The notification comes back and indexing goes on from its place | 🤖 |
+| C29 | The charging job hands over | `dumpsys deviceidle whitelist +com.pinpointer.app`, cut the work short (C26), run the job (C8) | "Handed the work to the foreground service" at once; indexing goes past 8 minutes with the notification | 🤖 |
+| C30 | Paused or stopped by the person stays that way | Pause in the notification, then restart the phone and charge it; separately "Force stop" in app info | After Pause: no restart, no note and no charging run until the app is opened (`adb logcat -s IndexingJob` says paused). After Force stop: Android brings nothing back until the app is opened. "Stop" in Android 13+'s running-apps list ends the service without a restart; a phone restart or the charging job may carry the work on | 🤖 + 🖐 |
 
 ## D. Search: accuracy (the bench)
 

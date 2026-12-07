@@ -17,7 +17,9 @@ import com.facebook.react.bridge.UiThreadUtil
 /**
  * JS's handle on IndexingForegroundService (src/services/ForegroundIndexing.ts):
  * start it while the app is on screen, change what its notification says,
- * keep the CPU awake while indexing works, stop it. Also whether
+ * keep the CPU awake while indexing works, stop it. Also what the ways back
+ * into indexing need (IndexingWork, KeepReadingNote): the words in the app's
+ * language, whether work is left, the "Tap to keep reading" note. And whether
  * notifications show, and a way to Pinpointer's notification settings
  * (src/utils/NotificationAccess.ts).
  */
@@ -56,7 +58,10 @@ class IndexingForegroundModule(reactContext: ReactApplicationContext) : ReactCon
                 promise.resolve(true)
             } catch (e: Exception) {
                 // Android 12+: ForegroundServiceStartNotAllowedException when the app isn't in front after all.
+                // The work stalls in the background: one tap on the note carries on.
                 Log.w(TAG, "Android did not let indexing start in the foreground", e)
+                IndexingWork.setLeft(reactApplicationContext, true)
+                KeepReadingNote.offer(reactApplicationContext)
                 promise.resolve(false)
             }
         }
@@ -75,10 +80,53 @@ class IndexingForegroundModule(reactContext: ReactApplicationContext) : ReactCon
         UiThreadUtil.runOnUiThread { IndexingForegroundService.instance?.setAwake(awake) }
     }
 
-    /** The queue has no more work, or was paused. */
+    /** The queue has no more work (done, or paused): nothing to carry on by itself. */
     @ReactMethod
     fun stop() {
+        setWorkLeft(false)
         UiThreadUtil.runOnUiThread { IndexingForegroundService.instance?.stopNow() }
+    }
+
+    /**
+     * Whether the queue has work that should come back if the app is closed
+     * before it is done: true when it gets work, false when it runs out (done,
+     * or paused), so no restart and no note then.
+     */
+    @ReactMethod
+    fun setWorkLeft(left: Boolean) {
+        IndexingWork.setLeft(reactApplicationContext, left)
+        if (!left) KeepReadingNote.cancel(reactApplicationContext)
+    }
+
+    /**
+     * Photos are left that this run couldn't read (the charging-time job's
+     * minutes ran out): the quiet "Tap to keep reading" note, if CarryOn says so.
+     */
+    @ReactMethod
+    fun offerKeepReading() {
+        IndexingWork.setLeft(reactApplicationContext, true)
+        KeepReadingNote.offer(reactApplicationContext)
+    }
+
+    /**
+     * The words the service and the note use when no JS has run yet (a phone
+     * restart), in the app's language: JS sends them whenever the app opens.
+     */
+    @ReactMethod
+    fun setTexts(texts: ReadableMap) {
+        val fallback = IndexingWork.texts(reactApplicationContext)
+        fun text(key: String, default: String): String =
+            if (texts.hasKey(key) && !texts.isNull(key)) texts.getString(key)?.takeIf { it.isNotBlank() } ?: default else default
+        IndexingWork.saveTexts(
+            reactApplicationContext,
+            CarryOnTexts(
+                channel = text("channel", fallback.channel),
+                title = text("title", fallback.title),
+                pause = text("pause", fallback.pause),
+                keepTitle = text("keepTitle", fallback.keepTitle),
+                keepText = text("keepText", fallback.keepText),
+            ),
+        )
     }
 
     /**

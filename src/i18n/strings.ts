@@ -105,6 +105,9 @@ export const en = {
   // The notification while indexing goes on in the background (ForegroundIndexing)
   'notify.channel': 'Getting photos and papers ready',
   'notify.finishing': 'Almost done',
+  // Left when the phone stopped the work and it can't carry on by itself (KeepReadingNote.kt)
+  'notify.keepTitle': 'Tap to keep reading your photos',
+  'notify.keepText': "Some photos aren't ready to search yet",
 
   // Relative time
   'time.never': 'never',
@@ -630,6 +633,8 @@ export const hi: Record<StringKey, string> = {
 
   'notify.channel': 'फ़ोटो और कागज़ तैयार करना',
   'notify.finishing': 'लगभग हो गया',
+  'notify.keepTitle': 'अपनी फ़ोटो पढ़ना जारी रखने के लिए दबाएँ',
+  'notify.keepText': 'कुछ फ़ोटो अभी खोजने के लिए तैयार नहीं हैं',
 
   'time.never': 'कभी नहीं',
   'time.justNow': 'अभी-अभी',

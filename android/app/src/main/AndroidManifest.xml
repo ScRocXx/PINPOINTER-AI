@@ -19,7 +19,8 @@
          a temporary one that is taken back when the app goes to the background -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Keeps the charging-only indexing job scheduled after a reboot -->
+    <!-- Keeps the charging-only indexing job scheduled after a reboot, and lets indexing
+         that was cut short carry on after one (IndexingBootReceiver) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- Indexing keeps going after the person leaves the app, with a quiet notification
          (IndexingForegroundService): type mediaProcessing on Android 15+, dataSync on 10-14.
@@ -91,11 +92,23 @@
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
         <!-- Indexing that carries on after the person leaves the app, with a quiet
-             notification. Started from the app while it is on screen; stops when the work is done. -->
+             notification. Started from the app while it is on screen; stops when the work is done.
+             Sticky: Android starts it again after closing the app, and it carries on (or leaves a
+             "Tap to keep reading" note where Android doesn't allow that). -->
         <service
             android:name=".IndexingForegroundService"
             android:foregroundServiceType="dataSync|mediaProcessing"
             android:exported="false" />
+        <!-- After the phone restarts or the app is updated, indexing that was cut short carries on.
+             Only the system sends these two broadcasts, so nothing else needs to reach it. -->
+        <receiver
+            android:name=".IndexingBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
