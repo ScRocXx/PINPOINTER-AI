@@ -14,6 +14,7 @@ import {
 } from '../../utils/GallerySync';
 import { performDocumentSync } from '../../utils/DocumentSync';
 import { rekeySearchTails } from '../../utils/SearchRekey';
+import * as connection from '../../database/connection';
 import { NativeModules } from 'react-native';
 import { getFileState, noteFileSeen } from '../../database/fileState';
 import { readIndexingJson, readIndexingState, writeIndexingJson } from '../../database/indexingState';
@@ -369,6 +370,31 @@ describe('subscribe', () => {
 
     expect(seen.some((s) => s.docsProcessed === 1 && s.docsTotal === 2)).toBe(true);
     expect(IndexingService.getSnapshot()).toMatchObject({ docsProcessed: 0, docsTotal: 0 });
+  });
+});
+
+describe('a start without the database key', () => {
+  test('jobs are dropped instead of reading photos into a database that is not kept', async () => {
+    // encryption.ts: Keystore gave no key for the encrypted file, so this start works in memory.
+    const temporary = jest.spyOn(connection, 'isDatabaseTemporary').mockReturnValue(true);
+    try {
+      await expect(IndexingService.deepGallerySync()).resolves.toEqual({ processed: 0, wasCancelled: true });
+      await expect(IndexingService.quickGallerySync()).resolves.toEqual({ processed: 0, wasCancelled: true });
+      await expect(IndexingService.documentSync()).resolves.toMatchObject({ processed: 0, wasCancelled: true });
+      await expect(IndexingService.backfill()).resolves.toBe(0);
+      await expect(IndexingService.rekey()).resolves.toBe(0);
+      await expect(IndexingService.pruneMissing()).resolves.toBe(0);
+      expect(deep).not.toHaveBeenCalled();
+      expect(quick).not.toHaveBeenCalled();
+      expect(docs).not.toHaveBeenCalled();
+      expect(backfill).not.toHaveBeenCalled();
+      expect(rekeySearchTails).not.toHaveBeenCalled();
+    } finally {
+      temporary.mockRestore();
+    }
+    // The next start (with the key) indexes as usual.
+    await IndexingService.deepGallerySync();
+    expect(deep).toHaveBeenCalledTimes(1);
   });
 });
 

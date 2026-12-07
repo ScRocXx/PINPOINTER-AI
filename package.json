@@ -62,6 +62,7 @@
   },
   "op-sqlite": {
     "sqliteVec": true,
-    "fts5": true
+    "fts5": true,
+    "sqlcipher": true
   }
 }

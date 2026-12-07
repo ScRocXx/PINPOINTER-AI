@@ -100,6 +100,8 @@ export const en = {
   'progress.keepsGoingAway': 'Keeps going when you leave the app',
   'progress.photosDone': 'Your photos are ready to search',
   'progress.stopped': 'Stopped for now. Tap “Resume” to carry on.',
+  'progress.lockingTitle': 'Getting your search ready…',
+  'progress.lockingBody': 'Locking what Pinpointer has read, so only this phone can open it. This happens once.',
   'progress.checkFailed': 'Could not check for new photos. Please try again.',
 
   // The notification while indexing goes on in the background (ForegroundIndexing)
@@ -659,6 +661,8 @@ export const hi: Record<StringKey, string> = {
   'progress.keepsGoingAway': 'ऐप से बाहर जाने पर भी चलता रहता है',
   'progress.photosDone': 'आपकी फ़ोटो खोजने के लिए तैयार हैं',
   'progress.stopped': 'अभी के लिए रुक गया। आगे बढ़ने के लिए “फिर शुरू करें” दबाएँ।',
+  'progress.lockingTitle': 'आपकी खोज तैयार हो रही है…',
+  'progress.lockingBody': 'Pinpointer ने जो पढ़ा है, उसे लॉक कर रहे हैं, ताकि सिर्फ़ यही फ़ोन उसे खोल सके। यह एक ही बार होता है।',
   'progress.checkFailed': 'नई फ़ोटो नहीं जाँच सके। कृपया फिर से कोशिश करें।',
 
   'notify.channel': 'फ़ोटो और कागज़ तैयार करना',

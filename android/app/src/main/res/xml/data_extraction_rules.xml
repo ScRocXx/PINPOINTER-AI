@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   Android 12+: nothing of Pinpointer's leaves the phone through Android's
-  backup or a move to a new phone. The index (pinpoint.db: what the photos
-  and papers say), search history, stars and copied PDFs stay on this phone.
+  backup or a move to a new phone. The index (pinpoint-encrypted.db: what
+  the photos and papers say; its key can't leave the phone's Keystore
+  anyway), search history, stars and copied PDFs stay on this phone.
 
   android:allowBackup="false" turns off cloud backup, but on some phone
   makers' Android 12+ builds it does not stop device-to-device transfer;

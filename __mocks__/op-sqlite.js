@@ -15,6 +15,14 @@
  *   - last_insert_rowid(), COUNT(*), transactions (BEGIN/COMMIT/ROLLBACK
  *     with snapshot/restore, nesting-safe)
  *   - DDL (CREATE TABLE / VIRTUAL TABLE / TRIGGER / ALTER / PRAGMA) → no-op
+ *   - SQLCipher, as src/database/encryption.ts uses it: a file written with a
+ *     key opens only with the same key and cipher_* settings (otherwise every
+ *     statement throws "file is not a database", as SQLCipher does), a new
+ *     file takes the key it is first used with, `ATTACH … KEY ?` +
+ *     `sqlcipher_export()` copies the rows (not user_version), and the
+ *     checks the move makes (sqlite_schema, COUNT(*), hex(embedding)).
+ *     `__file`, `__deleteFile` and `__renameFile` stand in for the files on
+ *     disk; `__kind()` / `__bytes()` say what DatabaseFiles.kt would see.
  *
  * Routed via jest.config.js moduleNameMapper so tests always use this
  * deterministic in-memory implementation instead of the native module.
@@ -58,6 +66,32 @@ const parseSelectColumns = (selectList) => {
   });
 };
 
+/** The file name at the end of a path (ATTACH gets the copy's full path). */
+const baseName = (path) => String(path).split('/').pop();
+
+/** A copy of a stored blob, so the copy and the original never share bytes. */
+const copyBlob = (b) => {
+  if (b instanceof ArrayBuffer) return b.slice(0);
+  if (ArrayBuffer.isView(b)) return new b.constructor(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
+  return b;
+};
+
+/** SQLite's hex(): upper-case hex digits of a blob's bytes. */
+const hexOf = (b) => {
+  if (b == null) return null;
+  const digits = (codes) => Array.from(codes, (c) => c.toString(16).padStart(2, '0')).join('').toUpperCase();
+  if (b instanceof ArrayBuffer) return digits(new Uint8Array(b));
+  if (ArrayBuffer.isView(b)) return digits(new Uint8Array(b.buffer, b.byteOffset, b.byteLength));
+  return digits(Array.from(String(b), (ch) => ch.charCodeAt(0)));
+};
+
+/** cipher_* settings in a fixed order, so two connections' settings compare as text. */
+const settingsText = (settings) =>
+  Object.keys(settings)
+    .sort()
+    .map((k) => `${k}=${settings[k]}`)
+    .join(';');
+
 class MockDB {
   constructor(name) {
     this.name = name;
@@ -69,6 +103,7 @@ class MockDB {
     this._autoId = 1;
     this._lastInsertId = null;
     this._txStack = [];
+    this._resetCipher();
   }
 
   // ── op-sqlite API surface ──────────────────────────────────────────────
@@ -80,7 +115,17 @@ class MockDB {
     return this._exec(sql, params || []);
   }
 
-  close() {}
+  /** A closed connection forgets the key and settings it was given (the file keeps its own). */
+  close() {
+    this._presentedKey = null;
+    this._presentedSettings = {};
+    this._attached = null;
+  }
+
+  /** The full path of the file, like op-sqlite's (the app's databases folder). */
+  getDbPath() {
+    return `/data/user/0/com.pinpointer.app/databases/${this.name}`;
+  }
 
   // Test helper: wipe everything (mirrors a fresh install)
   __reset() {
@@ -92,6 +137,145 @@ class MockDB {
     this._autoId = 1;
     this._lastInsertId = null;
     this._txStack = [];
+    this._resetCipher();
+  }
+
+  /** What DatabaseFiles.kt would see: empty until written, then plain SQLite or encrypted ('other'). */
+  __kind() {
+    if (!this._written) return 'empty';
+    return this.cipher ? 'other' : 'plain';
+  }
+
+  /** A made-up file size that grows with the rows. */
+  __bytes() {
+    if (!this._written) return 0;
+    return 4096 * (1 + this.documents.length + this.vectors.length + this.files.size);
+  }
+
+  _resetCipher() {
+    /** The file's own key and settings once written encrypted ({ key, settings }), else null (plain). */
+    this.cipher = null;
+    this._written = false;
+    this._presentedKey = null;
+    this._presentedSettings = {};
+    this._attached = null;
+  }
+
+  /** SQLCipher reads page 1 with the connection's key and settings: anything else is "not a database". */
+  _checkAccess() {
+    const key = this._presentedKey;
+    if (!this._written) {
+      // An empty file has nothing to decrypt yet: it is written with the key and settings it is used with.
+      this.cipher = key ? { key, settings: { ...this._presentedSettings } } : null;
+      return;
+    }
+    if (this.cipher) {
+      if (key !== this.cipher.key || settingsText(this._presentedSettings) !== settingsText(this.cipher.settings)) {
+        throw new Error('file is not a database');
+      }
+      return;
+    }
+    // A plain file read with a key: SQLCipher tries to decrypt its pages and fails.
+    if (key) throw new Error('file is not a database');
+  }
+
+  /** `SELECT sqlcipher_export(…)`: every table's rows into the attached file, not the schema version. */
+  _sqlcipherExport(target, cipher) {
+    if (target._written) throw new Error('table document_index already exists');
+    target.documents = this.documents.map((r) => ({ ...r }));
+    target.vectors = this.vectors.map((v) => ({ ...v, embedding: copyBlob(v.embedding) }));
+    target.files = new Map([...this.files].map(([k, v]) => [k, { ...v }]));
+    target.state = new Map([...this.state].map(([k, v]) => [k, { ...v }]));
+    target._autoId = this._autoId;
+    target.cipher = cipher;
+    target._written = true;
+  }
+
+  /** The SQLCipher statements and the move's checks; undefined when `q` is none of them. */
+  _cipherExec(q, params) {
+    const keyPragma = q.match(/^PRAGMA key\s*=\s*"(.*)"\s*;?$/i) || q.match(/^PRAGMA key\s*=\s*'(.*)'\s*;?$/i);
+    if (keyPragma) {
+      this._presentedKey = keyPragma[1];
+      return { rows: [] };
+    }
+    const setting = q.match(/^PRAGMA (?:(\w+)\.)?(cipher_\w+)\s*=\s*([\w.]+)\s*;?$/i);
+    if (setting) {
+      const [, schema, name, value] = setting;
+      if (!schema) {
+        this._presentedSettings[name] = value;
+      } else if (this._attached && this._attached.schema === schema) {
+        this._attached.settings[name] = value;
+      } else {
+        throw new Error(`unknown database ${schema}`);
+      }
+      return { rows: [] };
+    }
+
+    this._checkAccess();
+
+    const attach = q.match(/^ATTACH DATABASE \? AS (\w+) KEY \?$/i);
+    if (attach) {
+      const name = baseName(params[0]);
+      if (!instances.has(name)) instances.set(name, new MockDB(name));
+      this._attached = { schema: attach[1], db: instances.get(name), key: String(params[1]), settings: {} };
+      return { rows: [] };
+    }
+    const detach = q.match(/^DETACH DATABASE (\w+)$/i);
+    if (detach) {
+      if (!this._attached || this._attached.schema !== detach[1]) throw new Error(`no such database: ${detach[1]}`);
+      this._attached = null;
+      return { rows: [] };
+    }
+    const exportTo = q.match(/^SELECT sqlcipher_export\('(\w+)'\)$/i);
+    if (exportTo) {
+      const a = this._attached;
+      if (!a || a.schema !== exportTo[1]) throw new Error(`unknown database ${exportTo[1]}`);
+      this._sqlcipherExport(a.db, { key: a.key, settings: { ...a.settings } });
+      return { rows: [{ 'sqlcipher_export(\'encrypted\')': null }] };
+    }
+    const attachedVersion = q.match(/^PRAGMA (\w+)\.user_version\s*=\s*(\d+)\s*;?$/i);
+    if (attachedVersion) {
+      const a = this._attached;
+      if (!a || a.schema !== attachedVersion[1]) throw new Error(`unknown database ${attachedVersion[1]}`);
+      a.db.userVersion = parseInt(attachedVersion[2], 10);
+      return { rows: [] };
+    }
+
+    // The move's checks (encryption.ts snapshot()): the stored tables, their rows, a few vectors.
+    if (/^SELECT name FROM sqlite_schema WHERE type = 'table' AND rootpage > 0 ORDER BY name$/i.test(q)) {
+      return { rows: Object.keys(this._tableCounts()).sort().map((name) => ({ name })) };
+    }
+    const countTable = q.match(/^SELECT COUNT\(\*\) AS n FROM "([^"]+)"$/i);
+    if (countTable) {
+      const n = this._tableCounts()[countTable[1]];
+      if (n === undefined) throw new Error(`no such table: ${countTable[1]}`);
+      return { rows: [{ n }] };
+    }
+    if (/^SELECT COUNT\(\*\) AS n FROM sqlite_schema$/i.test(q)) {
+      return { rows: [{ n: Object.keys(this._tableCounts()).length }] };
+    }
+    const firstIds = q.match(/^SELECT document_id FROM vec_index ORDER BY document_id( DESC)? LIMIT (\d+)$/i);
+    if (firstIds) {
+      const ids = this.vectors.map((v) => v.document_id).sort((a, b) => a - b);
+      if (firstIds[1]) ids.reverse();
+      return { rows: ids.slice(0, Number(firstIds[2])).map((document_id) => ({ document_id })) };
+    }
+    if (/^SELECT hex\(embedding\) AS e FROM vec_index WHERE document_id = \?$/i.test(q)) {
+      const hit = this.vectors.find((v) => v.document_id === params[0]);
+      return { rows: hit ? [{ e: hexOf(hit.embedding) }] : [] };
+    }
+    return undefined;
+  }
+
+  /** Row counts of the stored tables the mock models (the word index mirrors document_index). */
+  _tableCounts() {
+    return {
+      document_index: this.documents.length,
+      files: this.files.size,
+      fts_index_docsize: this.documents.length,
+      indexing_state: this.state.size,
+      vec_index_rowids: this.vectors.length,
+    };
   }
 
   // ── internals ──────────────────────────────────────────────────────────
@@ -146,6 +330,13 @@ class MockDB {
   _exec(sql, params) {
     const q = sql.replace(/\s+/g, ' ').trim();
     const up = q.toUpperCase();
+
+    // SQLCipher: the key, its settings, the access check, the move (see _cipherExec).
+    const cipherResult = this._cipherExec(q, params);
+    if (cipherResult) return cipherResult;
+    if (/^(INSERT|UPDATE|DELETE|REPLACE|CREATE|ALTER|DROP)\b/.test(up) || /^PRAGMA user_version\s*=/i.test(q)) {
+      this._written = true;
+    }
 
     // PRAGMA user_version (read / write) — schema migrations
     if (/^PRAGMA user_version\s*;?$/i.test(q)) {
@@ -589,5 +780,17 @@ const __resetAll = () => {
   open.mockClear();
 };
 
-module.exports = { open, __resetAll, MockDB };
+/** Test helpers for the files on disk (a fake DatabaseKeyModule): the file by name, delete, rename. */
+const __file = (name) => instances.get(name);
+const __deleteFile = (name) => instances.delete(name);
+const __renameFile = (from, to) => {
+  if (!instances.has(from) || instances.has(to)) return false;
+  const db = instances.get(from);
+  instances.delete(from);
+  db.name = to;
+  instances.set(to, db);
+  return true;
+};
+
+module.exports = { open, __resetAll, __file, __deleteFile, __renameFile, MockDB };
 module.exports.default = { open, __resetAll };
