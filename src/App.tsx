@@ -1,5 +1,5 @@
 import 'react-native-gesture-handler'; // Must be at the top!
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createStackNavigator, TransitionPresets } from '@react-navigation/stack';
 import { StatusBar, StyleSheet, View } from 'react-native';
@@ -17,16 +17,23 @@ import {
   PdfFoldersScreen,
   FirstRunScreen,
 } from './screens';
-import { setupDatabase, closeDatabase } from './database';
+import { setupDatabase, closeDatabase, isDatabaseMovePending } from './database';
 import { MainTabParamList, StackParamList } from './navigation/types';
 import { createMainTabNavigator } from './navigation/MainTabs';
 import { LanguageProvider } from './i18n';
 import { ToastProvider } from './components/ui';
 import { PhotoAccessBanner } from './components/PhotoAccessBanner';
+import { LockingNote } from './components/LockingNote';
 import { useFirstRunGate } from './hooks/useFirstRun';
 import { useMicButton } from './hooks/useMicButton';
 import { AppLogger } from './utils/AppLogger';
 import { scheduleBackgroundIndexing } from './services/BackgroundIndexingTask';
+import { BENCH_BUILD } from './bench/benchFlag';
+import { startBench } from './bench/BenchRunner';
+import { noteInteraction } from './services/InteractionGate';
+import { watchMemoryWarnings } from './services/ModelMemory';
+import { watchForegroundIndexing } from './services/ForegroundIndexing';
+import { IndexingService } from './services/IndexingService';
 
 const Stack = createStackNavigator<StackParamList>();
 const Tabs = createMainTabNavigator<MainTabParamList>();
@@ -74,6 +81,15 @@ const App: React.FC = () => {
         // 2. Let Android index the rest of the gallery while the phone charges
         scheduleBackgroundIndexing();
 
+        // 3. Free the big models when Android says memory is low (ModelMemory)
+        watchMemoryWarnings();
+
+        // 4. Keep indexing going after the person leaves the app, with a quiet notification
+        watchForegroundIndexing();
+
+        // 5. Search bench builds only (tools/search-bench): never in a normal build.
+        if (BENCH_BUILD) startBench();
+
         AppLogger.info('App', 'All systems initialized successfully');
       } catch (error) {
         AppLogger.error('App', 'Initialization failed:', error);
@@ -81,9 +97,11 @@ const App: React.FC = () => {
     };
 
     initializeApp();
-    // Return cleanup to securely close SQLite database and prevent memory leaks
+    // Close SQLite when the app's screen goes, unless indexing carries on without it
+    // (ForegroundIndexing): the database stays open for that work.
     return () => {
-      closeDatabase();
+      const { running, queued } = IndexingService.getSnapshot();
+      if (running === null && queued.length === 0) closeDatabase();
     };
   }, []);
 
@@ -91,8 +109,14 @@ const App: React.FC = () => {
   // the welcome steps, everyone else goes straight to Home.
   const firstRun = useFirstRunGate();
 
+  // The first start after the update that brought encryption moves the old
+  // database into the encrypted one before anything else can run (a few
+  // seconds): the first frame says so instead of staying blank.
+  const [locking] = useState(isDatabaseMovePending);
+
   return (
-    <GestureHandlerRootView style={styles.root}>
+    // Every touch anywhere tells indexing to wait a moment (InteractionGate).
+    <GestureHandlerRootView style={styles.root} onTouchStart={noteInteraction} onTouchMove={noteInteraction}>
       <SafeAreaProvider>
       <LanguageProvider>
       <ToastProvider>
@@ -101,13 +125,18 @@ const App: React.FC = () => {
         {/* The light canvas from the first frame; each screen then sets its own. */}
         <StatusBar barStyle="dark-content" backgroundColor={Colors.canvas} />
         {firstRun === 'checking' ? (
-          // A blank canvas for the few milliseconds the flag takes to read.
-          <View style={styles.checking} testID="first-run-checking" />
+          locking ? (
+            <LockingNote />
+          ) : (
+            // A blank canvas for the few milliseconds the flag takes to read.
+            <View style={styles.checking} testID="first-run-checking" />
+          )
         ) : (
         <NavigationContainer>
           <Stack.Navigator
             // A new install starts with the welcome; otherwise the tabs (Home first)
             initialRouteName={firstRun === 'show' ? 'FirstRun' : 'Main'}
+            // No screen shows the stack's own header: each draws its own.
             screenOptions={{
               // Every screen draws its own header.
               headerShown: false,

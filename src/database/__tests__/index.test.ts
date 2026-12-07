@@ -20,7 +20,10 @@ import { __resetAll } from '@op-engineering/op-sqlite';
 // getImagesMissingEmbeddings (embedding backfill), removeDocument /
 // listIndexedFiles (dropping deleted files) and the per-file indexing state
 // functions (fileState.ts, including getReadyCounts for first-run progress),
-// plus Home's read-only collection queries (collections.ts), alphabetically sorted.
+// plus Home's read-only collection queries (collections.ts), indexing's own
+// state (indexingState.ts: the photo check's place, crash notes, run log) and
+// whether the database is encrypted yet or saves nothing this start (encryption.ts),
+// alphabetically sorted.
 // (DocumentRecord is a type-only export and does not appear at runtime.)
 const EXPECTED_EXPORTS = [
   'beginTransaction',
@@ -28,7 +31,6 @@ const EXPECTED_EXPORTS = [
   'closeDatabase',
   'commitTransaction',
   'countCheckedFiles',
-  'extractSnippet',
   'getAllDocuments',
   'getDocumentByPath',
   'getDocumentId',
@@ -37,27 +39,43 @@ const EXPECTED_EXPORTS = [
   'getFileState',
   'getImagesMissingEmbeddings',
   'getIndexedCount',
-  'getIndexingStats',
   'getReadyCounts',
   'hasEmbedding',
   'indexDocument',
   'indexEmbedding',
   'isFileIndexed',
   'listIndexedFiles',
+  'listContentAfter',
+  'updateDocumentContent',
+  'setTakenAt',
+  'setFingerprint',
+  'findTwin',
+  'findTwinWithVector',
+  'fingerprintsFor',
+  'getEmbedding',
   'markEmbedDone',
-  'markEmbedSkipped',
   'markOcrDone',
   'markStageFailed',
+  'markStageDied',
   'noteFileSeen',
+  'readIndexingState',
+  'writeIndexingState',
+  'readIndexingJson',
+  'writeIndexingJson',
   'removeDocument',
   'rollbackTransaction',
   'searchDocuments',
+  'searchDocumentsAsync',
+  'understandQuery',
+  'listNewest',
   'setupDatabase',
-  'getSimilarPhotos',
+  'getSimilarPhotosAsync',
+  'isDatabaseTemporary',
+  'isDatabaseMovePending',
 ].sort();
 
 // Internal helpers that must NOT leak through the public barrel.
-const INTERNAL_HELPERS = ['getDb', 'isFtsAvailable', 'isVecAvailable', 'processResults'];
+const INTERNAL_HELPERS = ['getDb', 'getReadDb', 'isFtsAvailable', 'isVecAvailable', 'processResults', 'openConnection', 'chooseDatabase'];
 
 const barrelNs = Database as unknown as Record<string, unknown>;
 
@@ -123,9 +141,6 @@ describe('end-to-end smoke through the barrel', () => {
     expect(hits.length).toBeGreaterThan(0);
     const record: DocumentRecord = hits[0];
     expect(record.filePath).toBe('/compat/smoke.jpg');
-
-    const snippet = Database.extractSnippet(record.content, 'searchable');
-    expect(snippet).toContain('searchable');
 
     Database.clearIndex();
     expect(Database.getIndexedCount()).toBe(0);

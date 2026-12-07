@@ -13,13 +13,12 @@
  *   - Early exit at Phase 2 for digital PDFs (no OCR needed)
  *   - Smart truncation: 500 chars/page, 2000 chars max per document
  *   - Pages 1-3 processed foreground, 4+ deferred for background
- *   - Soundex + transliteration applied even on early-exit path
+ *   - Search keys (sound keys, Soundex, Hindi gloss) are added by indexDocument, never shown
  */
 
 import { NativeModules } from 'react-native';
 import RNFS from 'react-native-fs';
 import { analyzeImage } from './VisionPipeline';
-import { soundexAll } from './Soundex';
 import { classifyDocument, extractSmartTitle, type ClassificationResult } from './DocumentClassifier';
 import { maskSensitiveData } from './DataMasking';
 import { indexDocument } from '../database';
@@ -184,6 +183,7 @@ const rasterizeAndOCR = async (
         for (let i = 0; i < imagePaths.length; i++) {
             try {
                 const imageUri = `file://${imagePaths[i]}`;
+                // Words only (analyzeImage never runs CLIP): PDFs have no vector.
                 const result = await analyzeImage(imageUri);
 
                 if (result.content) {
@@ -228,8 +228,8 @@ const enrichAndIndex = (
     status: PdfProcessingStatus,
 ): { classification: ClassificationResult; smartTitle: string } => {
     try {
-        // Classify document type (zero-cost keyword matching)
-        const classification = classifyDocument(rawContent, metadata.fileName);
+        // Classify document type (keyword rules; the path's folders count too)
+        const classification = classifyDocument(rawContent, filePath);
 
         // Generate smart title from content + classification
         const smartTitle = extractSmartTitle(rawContent, metadata.fileName, classification);
@@ -237,18 +237,14 @@ const enrichAndIndex = (
         // Mask sensitive data (Aadhaar, PAN, phone) before storage
         const maskedContent = maskSensitiveData(rawContent);
 
-        // Build search-optimized content
+        // Smart title + category label + file name + the words. Sound keys and
+        // Soundex codes go in the hidden search tail (indexDocument).
         const words = maskedContent.split(/\s+/).filter(Boolean);
-        const latinWords = words.filter(w => /^[a-zA-Z]+$/.test(w));
-        const soundexCodes = soundexAll(latinWords.join(' '));
-
-        // Combine: smart title + category label + raw text + soundex codes
         const searchableContent = [
             smartTitle,
             classification.label,
             metadata.fileName.replace(/\.pdf$/i, ''),
             ...words,
-            ...soundexCodes,
         ].join(' ').substring(0, MAX_TOTAL_CHARS);
 
         indexDocument(
@@ -266,7 +262,7 @@ const enrichAndIndex = (
     } catch (error) {
         AppLogger.error('DocumentPipeline', 'Indexing failed', error);
         return {
-            classification: { category: 'GENERAL_DOCUMENT', emoji: '📄', label: 'Document', confidence: 0 },
+            classification: { category: 'GENERAL_DOCUMENT', group: 'other', emoji: '📄', label: 'Document', confidence: 0 },
             smartTitle: metadata.fileName.replace(/\.pdf$/i, ''),
         };
     }
@@ -291,7 +287,7 @@ export const processPDF = async (filePath: string): Promise<PipelineResult> => {
     const nativeText = await extractNativeText(fileUri);
 
     if (nativeText.length >= MIN_TEXT_LENGTH) {
-        // Digital PDF — skip OCR, still enrich with Soundex + classify
+        // Digital PDF — skip OCR, still classify
         AppLogger.info('DocumentPipeline', `Phase 2 ✓ Digital PDF — ${nativeText.length} chars extracted, skipping OCR`);
 
         const { classification, smartTitle } = enrichAndIndex(nativeText, metadata, fileUri, 'TEXT', 'TEXT_INDEXED');

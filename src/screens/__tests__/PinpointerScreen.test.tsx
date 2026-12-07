@@ -19,7 +19,6 @@ jest.mock('../../hooks/PinpointerContext', () => ({
 
 jest.mock('@react-navigation/native', () => ({
   useNavigation: jest.fn(),
-  useRoute: jest.fn(),
 }));
 
 // Home's own data (tiles from the database, photo totals from MediaStore)
@@ -45,7 +44,8 @@ jest.mock('../../utils/MissingFiles', () => ({
 }));
 
 jest.mock('../../utils/DocumentClassifier', () => ({
-  classifyDocument: jest.fn(() => ({ emoji: '📄', category: 'OTHER', confidence: 1 })),
+  ...jest.requireActual('../../utils/DocumentClassifier'),
+  classifyDocument: jest.fn(() => ({ emoji: '📄', category: 'GENERAL_DOCUMENT', group: 'other', label: 'Document', confidence: 1 })),
 }));
 
 // What the indexing queue is doing (its own tests cover the counting); here
@@ -55,7 +55,7 @@ jest.mock('../../hooks/useIndexingProgress', () => ({
 }));
 
 jest.mock('../../hooks/useStorageAccess', () => ({
-  usePhotoAccess: () => ({ access: 'full' }),
+  usePhotoAccess: () => ({ access: 'full', refresh: async () => 'full' }),
 }));
 
 import React from 'react';
@@ -73,7 +73,7 @@ import RNFS from 'react-native-fs';
 
 import { PinpointerScreen } from '../PinpointerScreen';
 import { usePinpointerShared } from '../../hooks/PinpointerContext';
-import { useNavigation, useRoute } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
 import { addRecentPhoto } from '../../utils/RecentPhotos';
 import { forgetIfGone } from '../../utils/MissingFiles';
 import { useHomeOverview } from '../../hooks/useHomeOverview';
@@ -152,7 +152,7 @@ const idleProgress = (): IndexingProgress => ({
   photos: { done: 0, total: null, running: false, queued: false, quick: false },
   papers: { done: 0, total: null, running: false, queued: false },
 });
-let mockNav: { navigate: jest.Mock; setParams: jest.Mock };
+let mockNav: { navigate: jest.Mock };
 
 const makeActions = (): Record<string, jest.Mock> => ({
   setSearchText: jest.fn((v: string) => { state.searchText = v; }),
@@ -160,7 +160,6 @@ const makeActions = (): Record<string, jest.Mock> => ({
   startListening: jest.fn(),
   stopListening: jest.fn(),
   cancelListening: jest.fn(),
-  handleScan: jest.fn(),
   handleQuickSync: jest.fn(),
   handleDeepSync: jest.fn(),
   handlePauseSync: jest.fn(),
@@ -185,7 +184,6 @@ const makeCtx = () => ({
   startListening: actions.startListening,
   stopListening: actions.stopListening,
   cancelListening: actions.cancelListening,
-  handleScan: actions.handleScan,
   handleQuickSync: actions.handleQuickSync,
   handleDeepSync: actions.handleDeepSync,
   handlePauseSync: actions.handlePauseSync,
@@ -257,7 +255,7 @@ beforeEach(() => {
 
   state = baseState();
   actions = makeActions();
-  mockNav = { navigate: jest.fn(), setParams: jest.fn() };
+  mockNav = { navigate: jest.fn() };
 
   (usePinpointerShared as jest.Mock).mockImplementation(() => makeCtx());
   overview = baseOverview();
@@ -268,7 +266,6 @@ beforeEach(() => {
   (useIndexingProgress as jest.Mock).mockImplementation(() => progress);
   (usePinnedItems as jest.Mock).mockImplementation(() => ({ items: pinned, isPinned: () => false, toggle: toggleStar }));
   (useNavigation as jest.Mock).mockReturnValue(mockNav);
-  (useRoute as jest.Mock).mockReturnValue({ params: {} });
   (RNFS.exists as jest.Mock).mockResolvedValue(true);
   (addRecentPhoto as jest.Mock).mockResolvedValue(undefined);
 });
@@ -466,8 +463,8 @@ describe('PinpointerScreen — search results', () => {
     await press(screen.getAllByTestId('result-item')[0]);
     await waitFor(() => expect(screen.getByTestId('search-photo-viewer')).toBeTruthy());
     expect(addRecentPhoto).toHaveBeenCalledWith('file:///photos/cat.jpg');
-    // The words Pinpointer read in the photo, with what was searched marked.
-    expect(screen.getByText('Text in this photo')).toBeTruthy();
+    // Photo first: the bar says what the search matched; the words are a swipe away.
+    expect(screen.getByTestId('search-photo-viewer-summary')).toHaveTextContent('Matched “cat” · 5 words');
 
     await press(screen.getByTestId('search-photo-viewer-close'));
     await waitFor(() => expect(screen.queryByTestId('search-photo-viewer')).toBeNull());
@@ -482,7 +479,7 @@ describe('PinpointerScreen — search results', () => {
       imgResult(),
     ];
     await r.rerender(<PinpointerScreen />);
-    const photos = screen.getAllByTestId('search-photo-viewer-photo');
+    const photos = screen.getAllByTestId('search-photo-viewer-photo-image');
     expect(photos).toHaveLength(1);
     expect(photos[0].props.source).toEqual({ uri: 'file:///photos/cat.jpg' });
   });
@@ -572,7 +569,7 @@ describe('PinpointerScreen — empty results', () => {
     state.searchText = 'zzz';
     progress.photos = { done: 10, total: 300, running: true, queued: false, quick: false };
     await renderScreen();
-    expect(screen.getByText(/still getting your photos ready \(10 of 300\)/)).toBeTruthy();
+    expect(screen.getByText(/still getting your photos ready/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Look through all photos' })).toBeNull();
   });
 
@@ -680,7 +677,7 @@ describe('PinpointerScreen — Important and recent photos', () => {
     await renderScreen();
     await press(screen.getByLabelText('PAN card, Starred'));
     await waitFor(() => expect(screen.getByTestId('search-photo-viewer')).toBeTruthy());
-    expect(screen.getByTestId('search-photo-viewer-photo').props.source).toEqual({ uri: 'file:///photos/pan.jpg' });
+    expect(screen.getByTestId('search-photo-viewer-photo-image').props.source).toEqual({ uri: 'file:///photos/pan.jpg' });
     expect(addRecentPhoto).toHaveBeenCalledWith('file:///photos/pan.jpg');
   });
 
@@ -708,7 +705,7 @@ describe('PinpointerScreen — Important and recent photos', () => {
     expect(screen.getByText('Recently opened')).toBeTruthy();
     await press(screen.getByLabelText('Photo, 2 of 2'));
     await waitFor(() => expect(screen.getByTestId('search-photo-viewer')).toBeTruthy());
-    expect(screen.getByTestId('search-photo-viewer-photo').props.source).toEqual({ uri: 'file:///photos/b.jpg' });
+    expect(screen.getByTestId('search-photo-viewer-photo-image').props.source).toEqual({ uri: 'file:///photos/b.jpg' });
   });
 });
 
@@ -722,6 +719,12 @@ describe('PinpointerScreen — the mic and Scan', () => {
 
   test('when the mic starts listening (the tab bar button), search opens to show it', async () => {
     state.isRecording = true;
+    await renderScreen();
+    expect(actions.setIsSearching).toHaveBeenCalledWith(true);
+  });
+
+  test('while the voice model loads on its first use, search opens so the bar can say so', async () => {
+    state.isModelLoading = true;
     await renderScreen();
     expect(actions.setIsSearching).toHaveBeenCalledWith(true);
   });
@@ -783,14 +786,7 @@ describe('PinpointerScreen — voice search in search', () => {
 });
 
 describe('PinpointerScreen — navigation', () => {
-  test('startUniversalSync route param triggers a deep sync once', async () => {
-    (useRoute as jest.Mock).mockReturnValue({ params: { startUniversalSync: true } });
-    await renderScreen();
-    expect(actions.handleDeepSync).toHaveBeenCalled();
-    expect(mockNav.setParams).toHaveBeenCalledWith({ startUniversalSync: false });
-  });
-
-  test('no route param means no automatic deep sync', async () => {
+  test('opening the screen does not start a look through all photos', async () => {
     await renderScreen();
     expect(actions.handleDeepSync).not.toHaveBeenCalled();
   });

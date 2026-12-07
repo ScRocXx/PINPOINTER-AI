@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { PhotoAccessBanner } from '../../components/PhotoAccessBanner';
 import type { DocumentAccessApi, PhotoAccessApi } from '../../hooks/useStorageAccess';
 import { useIndexingProgress } from '../../hooks/useIndexingProgress';
+import { useNotificationAccess } from '../../hooks/useNotificationAccess';
 import { IndexingService } from '../../services/IndexingService';
 import { AppLogger } from '../../utils/AppLogger';
 import { allFilesAccessApplies } from '../../utils/StoragePermissions';
@@ -78,13 +79,15 @@ const useWideningRun = (
  * Step 4: the first look through the gallery starts here, and the step
  * shows it in plain numbers ("1,240 of 2,400 photos"). Searching works from
  * the first photo, so "Start searching" is always there: the work carries on
- * after this screen (IndexingService), then while charging, even with the
- * app closed. PDFs start after the photos.
+ * after this screen (IndexingService), also once the person leaves the app
+ * (ForegroundIndexing, whose notification the last row offers to allow),
+ * and while charging. PDFs start after the photos.
  */
 export const ReadyStep: React.FC<ReadyStepProps> = ({ dots, direction, photos, docs, pickedPdfs = false, onFinish }) => {
   const photosAllowed = photos.access === 'full' || photos.access === 'limited';
   const docsAllowed = docs.access === 'all' || docs.access === 'folders' || pickedPdfs;
   const progress = useIndexingProgress(photos.access);
+  const notify = useNotificationAccess();
   const [photosFinished, setPhotosFinished] = useState(false);
 
   // More photos allowed means a new first look: not "all ready" any more.
@@ -128,6 +131,8 @@ export const ReadyStep: React.FC<ReadyStepProps> = ({ dots, direction, photos, d
         running: progress.papers.running,
         waiting: progress.papers.queued,
       }}
+      // Still checking counts as shown: no Allow button that disappears a moment later.
+      notifications={{ shown: notify.access === null || notify.access === 'on', onAllow: () => notify.allow() }}
       banner={<PhotoAccessBanner inline onAccessChange={() => photos.refresh()} testID="first-run-limited" />}
       onAllowPhotos={() => (photos.access === 'blocked' ? photos.openSettings() : photos.request())}
       // Below Android 11 the photo permission covers files, so ask for that.

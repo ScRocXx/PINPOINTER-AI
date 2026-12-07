@@ -23,7 +23,11 @@ class MainActivity : ReactActivity() {
       DefaultReactActivityDelegate(this, mainComponentName, fabricEnabled)
 
   override fun onCreate(savedInstanceState: Bundle?) {
-    super.onCreate(savedInstanceState)
+    // null, not savedInstanceState: react-native-screens can't rebuild its fragments after
+    // Android killed the app in the background, and reopening it from Recents crashed
+    // ("Unable to instantiate fragment com.swmansion.rnscreens…"). React Navigation restores
+    // its own state; the fragments must start fresh.
+    super.onCreate(null)
     // A PDF shared to Pinpointer from another app (Share > Pinpointer)
     if (savedInstanceState == null) DocumentAccessModule.handleShareIntent(this, intent)
   }
@@ -32,5 +36,15 @@ class MainActivity : ReactActivity() {
     super.onNewIntent(intent)
     setIntent(intent)
     DocumentAccessModule.handleShareIntent(this, intent)
+  }
+
+  override fun onResume() {
+    super.onResume()
+    // The person is here: a Pause from the indexing notification no longer holds (IndexingWork),
+    // the "Tap to keep reading" note has done its job, and opened from it, the work starts
+    // again at once.
+    IndexingWork.appOpened(this)
+    KeepReadingNote.cancel(this)
+    IndexingForegroundService.resumeIfAsked(this)
   }
 }

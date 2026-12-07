@@ -2,6 +2,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Nothing leaves the phone: ML Kit and other libraries merge INTERNET in (ML Kit
+         sends usage logs with it; the phone bench measured ~86 KB sent in a week).
+         Removed here; src/debug/AndroidManifest.xml puts it back for Metro. -->
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <!-- Photos and files up to Android 12. Android 13+ ignores these, so cap them. -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
@@ -15,8 +19,20 @@
          a temporary one that is taken back when the app goes to the background -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
     <uses-permission android:name="android.permission.VIBRATE" />
-    <!-- Keeps the charging-only indexing job scheduled after a reboot -->
+    <!-- Keeps the charging-only indexing job scheduled after a reboot, and lets indexing
+         that was cut short carry on after one (IndexingBootReceiver) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Indexing keeps going after the person leaves the app, with a quiet notification
+         (IndexingForegroundService): type mediaProcessing on Android 15+, dataSync on 10-14.
+         Both types need the Play Console foreground service declaration. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <!-- Android 13+: to show that notification. Asked in first run and Settings; the service
+         runs without it (the notification then shows only in the drawer's list of running apps). -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Keeps reading photos with the screen off, only while indexing works (never while it waits) -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <!-- Android 11+ requires explicit queries to discover speech recognition service -->
     <queries>
@@ -25,6 +41,11 @@
         </intent>
     </queries>
 
+    <!-- No backup and no copy to a new phone: the index, search history and stars
+         never leave this phone through Android (cloud backup, device-to-device
+         transfer). allowBackup="false" alone still lets some Android 12+ phones
+         transfer the app's files, so the rules exclude everything too.
+         __tests__/backup.test.js checks this. -->
     <application
       android:usesCleartextTraffic="true"
       android:name=".MainApplication"
@@ -32,10 +53,13 @@
       android:icon="@mipmap/ic_launcher"
       android:roundIcon="@mipmap/ic_launcher_round"
       android:allowBackup="false"
+      android:fullBackupContent="@xml/backup_rules"
+      android:dataExtractionRules="@xml/data_extraction_rules"
       android:requestLegacyExternalStorage="true"
       android:theme="@style/AppTheme"
       android:appComponentFactory="androidx.core.app.CoreComponentFactory"
-      tools:replace="android:appComponentFactory,android:allowBackup">
+      tools:replace="android:appComponentFactory,android:allowBackup,android:fullBackupContent,android:dataExtractionRules"
+      tools:targetApi="31">
       
       <!-- Latin OCR (English) + Devanagari OCR (Hindi) — both bundled at install time -->
       <meta-data
@@ -67,6 +91,24 @@
             android:name=".IndexingJobService"
             android:permission="android.permission.BIND_JOB_SERVICE"
             android:exported="false" />
+        <!-- Indexing that carries on after the person leaves the app, with a quiet
+             notification. Started from the app while it is on screen; stops when the work is done.
+             Sticky: Android starts it again after closing the app, and it carries on (or leaves a
+             "Tap to keep reading" note where Android doesn't allow that). -->
+        <service
+            android:name=".IndexingForegroundService"
+            android:foregroundServiceType="dataSync|mediaProcessing"
+            android:exported="false" />
+        <!-- After the phone restarts or the app is updated, indexing that was cut short carries on.
+             Only the system sends these two broadcasts, so nothing else needs to reach it. -->
+        <receiver
+            android:name=".IndexingBootReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

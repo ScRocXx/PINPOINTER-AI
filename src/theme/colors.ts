@@ -24,7 +24,9 @@ export const Palette = {
   violet600: '#5A3FE0',
   violet100: '#EEEAFE',
 
+  blue700: '#2851B8',
   blue500: '#3C6FE0',
+  blue100: '#E7EEFD',
 
   cyan800: '#0A4F5A',
   cyan700: '#0A6F7F',
@@ -41,6 +43,12 @@ export const Palette = {
 
   red700: '#B3261E',
   red100: '#FBE9E7',
+
+  rose700: '#A3214F',
+  rose100: '#FCE8EF',
+
+  plum700: '#7B2A86',
+  plum100: '#F6E9F7',
 } as const;
 
 /** Semantic colours for the light theme. */
@@ -52,6 +60,8 @@ export const Colors = {
   night: Palette.night, // photo viewer background
   nightGlow: '#221A45', // a violet light at the top of the viewer's stage (never under text)
   scrim: 'rgba(14,12,20,0.56)',
+  nightShade: 'rgba(14,12,20,0.76)', // the photo viewer's header shade: its words pass 4.5:1 even over a white photo
+  nightClear: 'rgba(14,12,20,0)', // where that shade fades out (the night colour, clear, so the fade doesn't grey)
 
   // Text and icons
   text: Palette.ink900, // 18.3:1 on white
@@ -127,6 +137,9 @@ export const Tints = {
   bill: { bg: Palette.violet100, ink: Palette.violet700 },
   medicine: { bg: Palette.green100, ink: Palette.green700 },
   bank: { bg: Palette.cyan100, ink: Palette.cyan700 },
+  insurance: { bg: Palette.blue100, ink: Palette.blue700 },
+  ticket: { bg: Palette.rose100, ink: Palette.rose700 },
+  study: { bg: Palette.plum100, ink: Palette.plum700 },
   screenshot: { bg: Palette.ink100, ink: Palette.ink900 },
   family: { bg: Palette.marigold100, ink: Palette.marigold800 },
   other: { bg: Palette.ink100, ink: Palette.ink900 },

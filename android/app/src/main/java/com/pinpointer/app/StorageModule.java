@@ -123,20 +123,59 @@ public class StorageModule extends ReactContextBaseJavaModule {
         }
     }
 
+    /**
+     * Opens the "All files access" switch for this app, or the list of apps
+     * when the phone has no page for a single app. Resolves true when a
+     * screen opened and false when this phone has neither (some Android
+     * builds leave them out), so JS can offer "Choose one folder" instead.
+     * Never throws: an unhandled ActivityNotFoundException here used to
+     * close the whole app.
+     */
     @ReactMethod
-    public void openAllFilesAccessSettings() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+    public void openAllFilesAccessSettings(Promise promise) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            promise.resolve(false);
+            return;
+        }
+        Intent appPage = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
+        appPage.addCategory(Intent.CATEGORY_DEFAULT);
+        appPage.setData(Uri.parse("package:" + getReactApplicationContext().getPackageName()));
+        Intent appList = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
+        for (Intent intent : new Intent[] { appPage, appList }) {
             try {
-                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION);
-                intent.addCategory(Intent.CATEGORY_DEFAULT);
-                intent.setData(Uri.parse("package:" + getReactApplicationContext().getPackageName()));
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 getReactApplicationContext().startActivity(intent);
+                promise.resolve(true);
+                return;
             } catch (Exception e) {
-                Intent backupIntent = new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION);
-                backupIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                getReactApplicationContext().startActivity(backupIntent);
+                Log.w(TAG, "No screen for " + intent.getAction() + ": " + e.getMessage());
             }
+        }
+        promise.resolve(false);
+    }
+
+    /**
+     * Whether an indexed file still exists: "present", "gone" or "unknown"
+     * (can't tell: no permission, provider busy). Never rejects. A content://
+     * photo is gone when MediaStore no longer has its row. (RNFS.stat can't
+     * say this on RN 0.83: its reject(null, ...) throws, losing the message.)
+     */
+    @ReactMethod
+    public void fileState(String uri, Promise promise) {
+        try {
+            if (uri.startsWith("content://")) {
+                try (android.database.Cursor c = getReactApplicationContext().getContentResolver().query(
+                        Uri.parse(uri), new String[] { "_id" }, null, null, null)) {
+                    if (c == null) { promise.resolve("unknown"); return; }
+                    promise.resolve(c.getCount() > 0 ? "present" : "gone");
+                }
+                return;
+            }
+            String path = uri.startsWith("file://") ? uri.substring(7) : uri;
+            promise.resolve(new java.io.File(path).exists() ? "present" : "gone");
+        } catch (Exception e) {
+            Log.w(TAG, "fileState: " + e.getMessage());
+            promise.resolve("unknown");
         }
     }
 

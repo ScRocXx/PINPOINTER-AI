@@ -3,6 +3,7 @@ import RNFS from 'react-native-fs';
 import type { DocumentRecord } from '../../../database';
 import { forgetIfGone } from '../../../utils/MissingFiles';
 import { describeResult, fileNameOf, paperKind } from '../resultInfo';
+import { PAPER_GROUP_LOOK, groupOfCategory } from '../../../utils/PaperGroups';
 import { openResult } from '../openResult';
 
 jest.mock('../../../utils/MissingFiles', () => ({ forgetIfGone: jest.fn(async () => false) }));
@@ -24,6 +25,17 @@ describe('paperKind', () => {
     expect(paperKind('SALARY_SLIP').tint).toBe('bank');
     expect(paperKind('MEDICAL_REPORT').icon).toBe('medicine');
     expect(paperKind('TAX_RETURN').label).toBe('papers.kind.tax');
+    expect(paperKind('INSURANCE')).toEqual({ icon: 'umbrella', tint: 'insurance', label: 'papers.kind.insurance' });
+    expect(paperKind('TICKET')).toEqual({ icon: 'ticket', tint: 'ticket', label: 'papers.kind.ticket' });
+    expect(paperKind('MARKSHEET')).toEqual({ icon: 'book', tint: 'study', label: 'papers.kind.study' });
+  });
+
+  it('looks the same as the Papers tab for every kind', () => {
+    const kinds = ['PAN_CARD', 'INVOICE', 'BANK_STATEMENT', 'MEDICAL_REPORT', 'INSURANCE', 'TAX_RETURN', 'TICKET', 'ADMIT_CARD'] as const;
+    for (const category of kinds) {
+      const look = PAPER_GROUP_LOOK[groupOfCategory(category)];
+      expect(paperKind(category)).toEqual({ icon: look.icon, tint: look.tint, label: look.kind });
+    }
   });
 
   it('leaves a plain paper without a second word', () => {

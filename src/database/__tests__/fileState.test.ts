@@ -9,14 +9,17 @@ import {
   CURRENT_EMBED_MODEL,
   MAX_ATTEMPTS,
   getFileState,
-  getIndexingStats,
   getReadyCounts,
   markEmbedDone,
-  markEmbedSkipped,
   markOcrDone,
   markStageFailed,
+  markStageDied,
   noteFileSeen,
   pendingWork,
+  setFingerprint,
+  findTwin,
+  findTwinWithVector,
+  fingerprintsFor,
   type FileState,
 } from '../fileState';
 import { clearIndex, indexDocument } from '../documents';
@@ -179,19 +182,66 @@ describe('retries and model upgrades', () => {
     expect(noteFileSeen(URI, 'IMAGE')).toEqual({ ocr: false, embed: true });
   });
 
-  test('skipped embeddings are never pending', () => {
-    noteFileSeen(URI, 'IMAGE');
-    markOcrDone(URI);
-    markEmbedSkipped(URI);
-    expect(noteFileSeen(URI, 'IMAGE')).toEqual({ ocr: false, embed: false });
-  });
-
   test('pendingWork: embedding waits for OCR', () => {
     const base: FileState = {
       uri: URI, kind: 'IMAGE', mtime: null, ocr_status: 'failed', embed_status: 'pending',
       embed_model: null, attempts: 1, last_error: 'x',
     };
     expect(pendingWork(base)).toEqual({ ocr: true, embed: false });
+  });
+});
+
+describe('markStageDied (the app stopped during a file)', () => {
+  test('a file that crashes the app twice is left alone until it changes', () => {
+    noteFileSeen(URI, 'IMAGE', 100);
+
+    expect(markStageDied(URI, 'ocr', 2, 'crash-native')).toBe(true);
+    expect(getFileState(URI)).toMatchObject({ ocr_status: 'failed', attempts: 2, last_error: 'crash-native' });
+    expect(noteFileSeen(URI, 'IMAGE', 100).ocr).toBe(true); // once may be bad luck: read again
+
+    markStageDied(URI, 'ocr', 2, 'crash-native');
+    expect(noteFileSeen(URI, 'IMAGE', 100)).toEqual({ ocr: false, embed: false });
+    expect(noteFileSeen(URI, 'IMAGE', 101).ocr).toBe(true); // changed on disk: a fresh start
+  });
+
+  test('a crash and then a failure is enough too', () => {
+    noteFileSeen(URI, 'IMAGE', 100);
+    markStageDied(URI, 'ocr', 2, 'crash');
+    markStageFailed(URI, 'ocr', 'Could not read the image');
+    expect(noteFileSeen(URI, 'IMAGE', 100).ocr).toBe(false);
+  });
+
+  test('a stop that may not be the file\'s fault counts once, like a failure', () => {
+    noteFileSeen(URI, 'IMAGE', 100);
+    markStageDied(URI, 'ocr', 1, 'low-memory');
+    markStageDied(URI, 'ocr', 1, 'low-memory');
+    expect(noteFileSeen(URI, 'IMAGE', 100).ocr).toBe(true);
+    markStageDied(URI, 'ocr', 1, 'low-memory');
+    expect(noteFileSeen(URI, 'IMAGE', 100).ocr).toBe(false);
+  });
+
+  test('the vector stage is marked on its own; the words stay done', () => {
+    noteFileSeen(URI, 'IMAGE');
+    markOcrDone(URI);
+    markStageDied(URI, 'embed', 2, 'crash-native');
+    expect(getFileState(URI)).toMatchObject({ ocr_status: 'done', embed_status: 'failed', attempts: 2 });
+    expect(noteFileSeen(URI, 'IMAGE')).toEqual({ ocr: false, embed: true });
+  });
+
+  test('a file the table no longer knows, or a stage already done, is left as it is', () => {
+    expect(markStageDied(URI, 'ocr', 2, 'crash')).toBe(false);
+    expect(getFileState(URI)).toBeNull();
+
+    noteFileSeen(URI, 'IMAGE');
+    markOcrDone(URI);
+    expect(markStageDied(URI, 'ocr', 2, 'crash')).toBe(false);
+    expect(getFileState(URI)).toMatchObject({ ocr_status: 'done', attempts: 0 });
+  });
+
+  test('a PDF keeps its kind', () => {
+    noteFileSeen('file:///docs/a.pdf', 'DOCUMENT', 5);
+    markStageDied('file:///docs/a.pdf', 'ocr', 1, 'unknown');
+    expect(getFileState('file:///docs/a.pdf')).toMatchObject({ kind: 'DOCUMENT', ocr_status: 'failed', embed_status: 'skipped' });
   });
 });
 
@@ -230,36 +280,13 @@ describe('getImagesMissingEmbeddings with file state', () => {
   });
 });
 
-describe('getIndexingStats and clearIndex', () => {
-  test('counts files by stage', () => {
-    noteFileSeen('file:///1.jpg', 'IMAGE');
-    noteFileSeen('file:///2.jpg', 'IMAGE');
-    markOcrDone('file:///2.jpg');
-    markEmbedDone('file:///2.jpg');
-    noteFileSeen('file:///3.jpg', 'IMAGE');
-    markStageFailed('file:///3.jpg', 'ocr', 'x');
-    noteFileSeen('file:///4.jpg', 'IMAGE');
-    markOcrDone('file:///4.jpg');
-    markStageFailed('file:///4.jpg', 'embed', 'x');
-
-    expect(getIndexingStats()).toEqual({
-      total: 4, ocrDone: 2, ocrFailed: 1, embedDone: 1, embedPending: 2, embedFailed: 1,
-    });
-  });
-
-  test('returns zeros when the query fails', () => {
-    jest.spyOn(getDb(), 'executeSync').mockImplementation(() => {
-      throw new Error('db locked');
-    });
-    expect(getIndexingStats().total).toBe(0);
-  });
-
-  test('clearIndex forgets per-file progress', () => {
+describe('clearIndex', () => {
+  test('forgets per-file progress', () => {
     noteFileSeen(URI, 'IMAGE');
     markOcrDone(URI);
     clearIndex();
     expect(getFileState(URI)).toBeNull();
-    expect(getIndexingStats().total).toBe(0);
+    expect(getReadyCounts()).toEqual({ photos: 0, papers: 0 });
   });
 });
 
@@ -286,5 +313,61 @@ describe('getReadyCounts', () => {
       throw new Error('db locked');
     });
     expect(getReadyCounts()).toEqual({ photos: 0, papers: 0 });
+  });
+});
+
+describe('fingerprints (byte-identical copies)', () => {
+  test('a stored fingerprint survives later state changes', () => {
+    noteFileSeen(URI, 'IMAGE', 1000);
+    setFingerprint(URI, 'aa:10');
+    markOcrDone(URI);
+    markStageFailed(URI, 'embed', 'no model');
+    markEmbedDone(URI);
+    expect(getFileState(URI)?.fingerprint).toBe('aa:10');
+  });
+
+  test('findTwin finds another file with the same bytes, only once its words are read', () => {
+    noteFileSeen('file:///a.jpg', 'IMAGE');
+    setFingerprint('file:///a.jpg', 'aa:10');
+    noteFileSeen('file:///b.jpg', 'IMAGE');
+    setFingerprint('file:///b.jpg', 'aa:10');
+
+    expect(findTwin('aa:10', 'file:///b.jpg')).toBeNull(); // a.jpg not read yet
+    markOcrDone('file:///a.jpg');
+    expect(findTwin('aa:10', 'file:///b.jpg')).toBe('file:///a.jpg');
+    expect(findTwin('aa:10', 'file:///a.jpg')).toBeNull(); // never itself; b.jpg not read
+    expect(findTwin('bb:10', 'file:///b.jpg')).toBeNull();
+  });
+
+  test('findTwinWithVector finds a copy only once it has a vector from the current model', () => {
+    noteFileSeen('file:///a.jpg', 'IMAGE');
+    setFingerprint('file:///a.jpg', 'aa:10');
+    markOcrDone('file:///a.jpg');
+
+    expect(findTwinWithVector('aa:10', 'file:///b.jpg')).toBeNull(); // words read, no vector yet
+    markEmbedDone('file:///a.jpg', 'old-model');
+    expect(findTwinWithVector('aa:10', 'file:///b.jpg')).toBeNull(); // a vector, but from an older model
+    markEmbedDone('file:///a.jpg');
+    expect(findTwinWithVector('aa:10', 'file:///b.jpg')).toBe('file:///a.jpg');
+    expect(findTwinWithVector('aa:10', 'file:///a.jpg')).toBeNull(); // never itself
+    expect(findTwinWithVector('bb:10', 'file:///b.jpg')).toBeNull();
+  });
+
+  test('fingerprintsFor returns only the files that have one', () => {
+    setFingerprint('file:///a.jpg', 'aa:10');
+    setFingerprint('file:///b.jpg', 'bb:10');
+    noteFileSeen('file:///c.jpg', 'IMAGE');
+    const map = fingerprintsFor(['file:///a.jpg', 'file:///c.jpg', 'file:///missing.jpg']);
+    expect([...map.entries()]).toEqual([['file:///a.jpg', 'aa:10']]);
+    expect(fingerprintsFor([]).size).toBe(0);
+  });
+
+  test('lookups fail safe when the database does', () => {
+    jest.spyOn(getDb(), 'executeSync').mockImplementation(() => {
+      throw new Error('db locked');
+    });
+    expect(findTwin('aa:10', URI)).toBeNull();
+    expect(findTwinWithVector('aa:10', URI)).toBeNull();
+    expect(fingerprintsFor([URI]).size).toBe(0);
   });
 });

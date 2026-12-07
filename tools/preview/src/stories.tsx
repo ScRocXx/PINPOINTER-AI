@@ -30,6 +30,7 @@ import {
 import { useStrings } from '../../../src/i18n';
 import { Colors, GUTTER, Space } from '../../../src/theme';
 import { SettingsView } from '../../../src/screens/SettingsView';
+import { KeepWorkingSheetView } from '../../../src/components/KeepWorkingSheetView';
 import { WelcomeStep } from '../../../src/screens/firstRun/WelcomeStep';
 import { PhotosStep } from '../../../src/screens/firstRun/PhotosStep';
 import { FilesStep } from '../../../src/screens/firstRun/FilesStep';
@@ -43,7 +44,7 @@ import { DocumentVaultScreen } from '../../../src/screens/DocumentVaultScreen';
 import { PdfFoldersScreen } from '../../../src/screens/PdfFoldersScreen';
 import { SmartClipboardScreen } from '../../../src/screens/SmartClipboardScreen';
 import { setPreviewRouteParams } from './shims/Navigation';
-import { fakePhoto } from './shims/sample';
+import { SAMPLE_DOC_PHOTOS, SAMPLE_READINGS, fakePhoto } from './shims/sample';
 import type { DocumentRecord } from '../../../src/database/types';
 import { ResultItem } from '../../../src/screens/pinpointer/ResultItem';
 import { RecentSearches } from '../../../src/screens/pinpointer/RecentSearches';
@@ -236,6 +237,7 @@ const Step: React.FC<{ children: React.ReactNode }> = ({ children }) => (
 const READY: Omit<ReadyViewProps, 'dots'> = {
   photos: { allowed: true, done: 120, total: 2400, busy: true, finished: false },
   papers: { allowed: true, done: 0, total: null, running: false, waiting: true },
+  notifications: { shown: false, onAllow: noop },
   onAllowPhotos: noop,
   onAllowPapers: noop,
   onFinish: noop,
@@ -268,9 +270,12 @@ const settings = () => (
       photoAccess="limited"
       docAccess="all"
       voice="ready"
+      notifications="off"
       onChangePhotos={noop}
       onChangePapers={noop}
+      onChangeNotifications={noop}
       onOpenHelpers={noop}
+      onOpenKeepWorking={noop}
     />
   </WithTabs>
 );
@@ -280,10 +285,40 @@ const models = () => (
       photoAccess="full"
       docAccess="all"
       voice="ready"
+      notifications="on"
       onChangePhotos={noop}
       onChangePapers={noop}
+      onChangeNotifications={noop}
       onOpenHelpers={noop}
+      onOpenKeepWorking={noop}
       sheet={<ModelSheetView visible voice="ready" photo="missing" onPrepare={noop} onClose={noop} />}
+    />
+  </WithTabs>
+);
+
+/** "Let Pinpointer keep working" over Settings: a Redmi with battery saving still on, or a Samsung with it off. */
+const keepWorking = (maker: 'xiaomi' | 'samsung', batteryFree: boolean) => () => (
+  <WithTabs active="settings">
+    <SettingsView
+      photoAccess="full"
+      docAccess="all"
+      voice="ready"
+      notifications="on"
+      onChangePhotos={noop}
+      onChangePapers={noop}
+      onChangeNotifications={noop}
+      onOpenHelpers={noop}
+      onOpenKeepWorking={noop}
+      sheet={
+        <KeepWorkingSheetView
+          visible
+          maker={maker}
+          batteryFree={batteryFree}
+          onOpenSettings={noop}
+          onOpenBatteryList={noop}
+          onClose={noop}
+        />
+      }
     />
   </WithTabs>
 );
@@ -318,6 +353,7 @@ const readyDone = () => (
       {...READY}
       photos={{ allowed: true, done: 2400, total: 2400, busy: false, finished: true }}
       papers={{ allowed: true, done: 14, total: null, running: false, waiting: false }}
+      notifications={{ shown: true, onAllow: noop }}
     />
   </Step>
 );
@@ -465,6 +501,43 @@ const SearchResultsStory = () => {
   );
 };
 
+// "latest electricity bill": newest first, each connection's latest bill leading.
+const LATEST_BILLS: DocumentRecord[] = [
+  ['October', '05/10/2025', '1,240', '20/10/2025', 'Home', 150123456],
+  ['September', '07/09/2025', '860', '22/09/2025', 'Shop', 999888777],
+  ['September', '05/09/2025', '1,180', '20/09/2025', 'Home', 150123456],
+  ['August', '05/08/2025', '1,320', '20/08/2025', 'Home', 150123456],
+].map(([month, billDate, amount, due, place, consumer], i) => ({
+  id: 20 + i,
+  type: 'DOCUMENT' as const,
+  title: `Electricity bill ${month} (${place})`,
+  content: `BSES Rajdhani. Consumer No: ${consumer}. Bill Date: ${billDate}. Amount payable Rs. ${amount}. Due Date: ${due}.`,
+  filePath: `file:///Download/bses_${String(month).toLowerCase()}_${String(place).toLowerCase()}.pdf`,
+  detection_type: 'TEXT' as const,
+  timestamp: SEARCH_NOW - (i + 1) * 86400000,
+}));
+
+const searchLatest = () => <SearchLatestStory />;
+const SearchLatestStory = () => {
+  const { t } = useStrings();
+  const q = 'latest electricity bill';
+  return (
+    <SearchFrame query={q}>
+      <ScrollView contentContainerStyle={styles.searchList}>
+        <View style={styles.stack}>
+          <AppText variant="label" color="textSecondary">
+            {t('search.found', { n: LATEST_BILLS.length })}
+          </AppText>
+          <AppText variant="bodyStrong">{t('search.newestFirst')}</AppText>
+          {LATEST_BILLS.map((item, i) => (
+            <ResultItem key={item.id} item={item} query={q} index={i} pinned={false} onPress={noop} />
+          ))}
+        </View>
+      </ScrollView>
+    </SearchFrame>
+  );
+};
+
 const searchHistory = () => (
   <SearchFrame>
     <RecentSearches
@@ -556,19 +629,54 @@ const homeRunning = () => (
     />
   </WithTabs>
 );
-const VIEWER_ITEMS = [
-  { uri: fakePhoto(0), takenAt: Date.now() - 26 * 3600 * 1000, text: 'Government of India\nAadhaar\nName: Sunita Devi\nXXXX XXXX 4821\nDOB: 12/03/1961' },
-  { uri: fakePhoto(1), takenAt: Date.now() - 50 * 3600 * 1000, text: '' },
+/** The phone stopped Pinpointer twice while it read photos: the card under the progress. */
+const homeKeepWorking = () => (
+  <WithTabs active="home">
+    <HomeView
+      {...homeProps({
+        photos: { running: false, paused: false, quick: false, processed: 0, checked: 1240, total: 3400, lastChecked: Date.now() - 5 * 3600 * 1000 },
+        keepWorking: { onFix: nothing, onNotNow: nothing },
+        pinned: [],
+        recent: [],
+      })}
+    />
+  </WithTabs>
+);
+const HOUR = 3600 * 1000;
+/** Search results as the viewer gets them: each photo with its stored (masked) words. */
+const VIEWER_RESULTS = [
+  { uri: SAMPLE_DOC_PHOTOS.idCard, takenAt: Date.now() - 26 * HOUR, text: SAMPLE_READINGS.idCard },
+  { uri: SAMPLE_DOC_PHOTOS.bill, takenAt: Date.now() - 3 * HOUR, text: SAMPLE_READINGS.bill },
+  { uri: SAMPLE_DOC_PHOTOS.ticket, takenAt: Date.now() - 50 * HOUR, text: SAMPLE_READINGS.ticket },
 ];
-const viewer = () => <PhotoViewer items={VIEWER_ITEMS} index={0} onClose={nothing} onReadText={nothing} highlightTerms={['Aadhaar']} />;
-const viewerNoText = () => <PhotoViewer items={VIEWER_ITEMS} index={1} onClose={nothing} onReadText={nothing} />;
+const viewerAt = (index: number, query: string, terms: string[]) => () => (
+  <PhotoViewer items={VIEWER_RESULTS} index={index} onClose={nothing} onReadText={nothing} query={query} highlightTerms={terms} />
+);
+const viewer = viewerAt(0, 'pan card', ['Permanent Account Number', 'Card']);
+const viewerHi = viewerAt(0, 'पैन कार्ड', ['Permanent Account Number', 'Card']);
+const viewerBill = viewerAt(1, 'bijli bill', ['Electricity Bill', 'बिजली बिल']);
+const viewerTicket = viewerAt(2, 'train ticket', ['Reservation', 'RAJDHANI']);
+/** Opened from Photos: an ordinary photo, no search, no words. */
+const viewerNoText = () => (
+  <PhotoViewer items={[{ uri: SAMPLE_DOC_PHOTOS.hills, takenAt: Date.now() - 50 * HOUR, text: '' }]} index={0} onClose={nothing} onReadText={nothing} />
+);
 
-export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render: () => React.ReactElement }> = {
+/** Something shots.mjs does to a story before its screenshot: press a button, tap or double-tap a point. */
+export interface StoryAct {
+  click?: string;
+  tap?: [number, number];
+  doubleTap?: [number, number];
+}
+
+export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render: () => React.ReactElement; act?: StoryAct }> = {
   kit: { title: 'UI kit (English)', lang: 'en', render: () => <WithTabs active="home"><Kit /></WithTabs> },
   'kit-hi': { title: 'UI kit (Hindi)', lang: 'hi', render: () => <WithTabs active="home"><Kit /></WithTabs> },
   settings: { title: 'Settings', lang: 'en', render: settings },
   'settings-hi': { title: 'Settings (Hindi)', lang: 'hi', render: settings },
   models: { title: 'Voice and photo search sheet', lang: 'en', render: models },
+  'keep-working': { title: 'Keep working: steps for a Redmi, battery saving on', lang: 'en', render: keepWorking('xiaomi', false) },
+  'keep-working-hi': { title: 'Keep working: steps for a Redmi (Hindi)', lang: 'hi', render: keepWorking('xiaomi', false) },
+  'keep-working-samsung': { title: 'Keep working: steps for a Samsung, battery saving off', lang: 'en', render: keepWorking('samsung', true) },
   'models-hi': { title: 'Voice and photo search sheet (Hindi)', lang: 'hi', render: models },
   welcome: { title: 'First run: welcome', lang: 'en', render: welcome },
   'welcome-hi': { title: 'First run: welcome (Hindi)', lang: 'hi', render: welcome },
@@ -587,9 +695,17 @@ export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render:
   home: { title: 'Home', lang: 'en', render: home },
   'home-hi': { title: 'Home (Hindi)', lang: 'hi', render: home },
   'home-running': { title: 'Home: getting photos ready', lang: 'en', render: homeRunning },
-  viewer: { title: 'Photo viewer', lang: 'en', render: viewer },
-  'viewer-hi': { title: 'Photo viewer (Hindi)', lang: 'hi', render: viewer },
-  'viewer-no-text': { title: 'Photo viewer: no words', lang: 'en', render: viewerNoText },
+  'home-keep-working': { title: 'Home: the phone keeps stopping Pinpointer', lang: 'en', render: homeKeepWorking },
+  'home-keep-working-hi': { title: 'Home: the phone keeps stopping Pinpointer (Hindi)', lang: 'hi', render: homeKeepWorking },
+  viewer: { title: 'Photo viewer: a PAN card found by search', lang: 'en', render: viewer },
+  'viewer-hi': { title: 'Photo viewer (Hindi)', lang: 'hi', render: viewerHi },
+  'viewer-bill': { title: 'Photo viewer: a bill', lang: 'en', render: viewerBill },
+  'viewer-ticket': { title: 'Photo viewer: a train ticket', lang: 'en', render: viewerTicket },
+  'viewer-text': { title: 'Photo viewer: all the text, swiped up', lang: 'en', render: viewer, act: { click: 'All text' } },
+  'viewer-text-hi': { title: 'Photo viewer: all the text (Hindi)', lang: 'hi', render: viewerHi, act: { click: 'पूरा लिखा' } },
+  'viewer-photo': { title: 'Photo viewer: tapped, the photo alone', lang: 'en', render: viewer, act: { tap: [195, 330] } },
+  'viewer-zoomed': { title: 'Photo viewer: double-tapped, zoomed in', lang: 'en', render: viewer, act: { doubleTap: [150, 380] } },
+  'viewer-no-text': { title: 'Photo viewer: a photo without words', lang: 'en', render: viewerNoText },
   gallery: { title: 'Photos', lang: 'en', render: () => <WithTabs active="photos"><GalleryScreen /></WithTabs> },
   'gallery-hi': { title: 'Photos (Hindi)', lang: 'hi', render: () => <WithTabs active="photos"><GalleryScreen /></WithTabs> },
   papers: { title: 'Papers', lang: 'en', render: () => <WithTabs active="papers"><DocumentVaultScreen /></WithTabs> },
@@ -602,6 +718,8 @@ export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render:
   'scan-empty': { title: 'Scan: no words found', lang: 'en', render: () => <Scan photo={`${fakePhoto(3)}#empty`} /> },
   'search-results': { title: 'Search: results with filters', lang: 'en', render: searchResults },
   'search-results-hi': { title: 'Search: results with filters (Hindi)', lang: 'hi', render: searchResults },
+  'search-latest': { title: 'Search: latest bill, newest first', lang: 'en', render: searchLatest },
+  'search-latest-hi': { title: 'Search: latest bill, newest first (Hindi)', lang: 'hi', render: searchLatest },
   'search-history': { title: 'Search: recent searches', lang: 'en', render: searchHistory },
   'search-history-hi': { title: 'Search: recent searches (Hindi)', lang: 'hi', render: searchHistory },
   'search-listening': { title: 'Search: listening', lang: 'en', render: searchListening },

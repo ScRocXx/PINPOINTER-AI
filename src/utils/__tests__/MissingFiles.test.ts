@@ -1,12 +1,11 @@
 /**
  * Tests for MissingFiles — removing photos and PDFs deleted from the phone.
  *
- * Real database code over the in-memory op-sqlite mock; RNFS.stat (root
- * __mocks__) decides which files exist; PermissionsAndroid.check and
+ * Real database code over the in-memory op-sqlite mock; StorageModule.fileState
+ * decides which files exist; PermissionsAndroid.check and
  * StorageModule.hasAllFilesAccess decide what we may look at.
  */
 import { NativeModules, PermissionsAndroid, Platform } from 'react-native';
-import RNFS from 'react-native-fs';
 import * as OpSqlite from '@op-engineering/op-sqlite';
 
 import { forgetIfGone, pruneMissingFiles } from '../MissingFiles';
@@ -19,7 +18,7 @@ jest.mock('../AppLogger', () => ({
 }));
 
 const { __resetAll } = OpSqlite as unknown as { __resetAll: () => void };
-const statMock = RNFS.stat as jest.Mock;
+const statMock = NativeModules.StorageModule.fileState as jest.Mock;
 const hasAllFiles = NativeModules.StorageModule.hasAllFilesAccess as jest.Mock;
 
 const PHOTO = 'content://media/external/images/media/1';
@@ -29,10 +28,7 @@ const OWN_PDF = `file://${IMPORTED_PDF_DIR}/gone-1a.pdf`;
 
 /** Files in `gone` don't exist; everything else does. */
 const existsExcept = (gone: string[]) =>
-  statMock.mockImplementation(async (path: string) => {
-    if (gone.includes(path)) throw new Error('File does not exist');
-    return { size: 1 };
-  });
+  statMock.mockImplementation(async (path: string) => (gone.includes(path) ? 'gone' : 'present'));
 
 let check: jest.SpyInstance;
 
@@ -90,8 +86,10 @@ describe('pruneMissingFiles', () => {
     expect(isFileIndexed(OWN_PDF)).toBe(false);
   });
 
-  test('errors other than "does not exist" keep the row', async () => {
-    statMock.mockRejectedValue(new Error('Permission Denial: reading MediaProvider'));
+  test('a file we cannot check is kept', async () => {
+    statMock.mockResolvedValue('unknown');
+    await expect(pruneMissingFiles()).resolves.toBe(0);
+    statMock.mockRejectedValue(new Error('no such method'));
 
     await expect(pruneMissingFiles()).resolves.toBe(0);
 
@@ -102,7 +100,7 @@ describe('pruneMissingFiles', () => {
     const cancel = { current: false };
     statMock.mockImplementation(async () => {
       cancel.current = true;
-      throw new Error('File does not exist');
+      return 'gone';
     });
 
     await expect(pruneMissingFiles(cancel)).resolves.toBe(1);

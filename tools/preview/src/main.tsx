@@ -23,6 +23,8 @@ const App: React.FC = () => {
 loadFonts().finally(() => {
   AppRegistry.registerComponent('preview', () => App);
   AppRegistry.runApplication('preview', { rootTag: document.getElementById('root') });
+  const id = window.location.hash.replace('#', '') || 'kit';
+  (window as unknown as { __act: unknown }).__act = STORIES[id]?.act ?? null;
   (window as unknown as { __ready: boolean }).__ready = true;
 });
 window.addEventListener('hashchange', () => window.location.reload());

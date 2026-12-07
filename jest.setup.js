@@ -19,8 +19,10 @@ try {
 // ─── NativeModules stubs ─────────────────────────────────────────────────────
 // These mirror the REAL native surface used in src/:
 //   EmbeddingService  → MobileCLIPModule.encodeImage / encodeText
+//   ModelMemory       → MobileCLIPModule.unloadVision (PhotoReader is set per test)
 //   DocumentPipeline  → NativePdfModule.getPdfInfo / rasterizePages / cleanupCache
 //   ModelService, useVoiceRecording → SherpaOnnxModule (STT)
+//   ForegroundIndexing, NotificationAccess, KeepWorkingGuide → IndexingForeground
 //   useDocumentSync, usePinpointer, screens → StorageModule
 const { NativeModules } = require('react-native');
 
@@ -28,6 +30,9 @@ Object.assign(NativeModules, {
   MobileCLIPModule: {
     encodeImage: jest.fn(async () => []),
     encodeText: jest.fn(async () => []),
+    warmUpText: jest.fn(async () => true),
+    unloadText: jest.fn(async () => true),
+    unloadVision: jest.fn(async () => true),
   },
   NativePdfModule: {
     getPdfInfo: jest.fn(async () => ({ pageCount: 0, title: '' })),
@@ -39,12 +44,40 @@ Object.assign(NativeModules, {
     startRecognition: jest.fn(async () => true),
     stopRecognition: jest.fn(async () => ({ text: '' })),
     cancelRecognition: jest.fn(async () => true),
+    setHotwords: jest.fn(async (own, builtIn) => own.length + (builtIn ? builtIn.length : 0)),
+    releaseSTT: jest.fn(async () => true),
+  },
+  IndexingScheduler: {
+    schedule: jest.fn(async () => true),
+    cancel: jest.fn(async () => true),
+    isScheduled: jest.fn(async () => true),
+    getDeviceState: jest.fn(async () => ({ batteryPct: 80, charging: true, temperatureC: 33, thermalStatus: 0, lowMemory: false, availMemMb: 1200 })),
+    // IndexingRecovery, RunLog → ProcessExit
+    processId: jest.fn(() => 4242),
+    howProcessEnded: jest.fn(async () => ({ bootedAt: 0, reason: null, at: null, status: null, importance: null, description: null })),
+  },
+  // ForegroundIndexing, NotificationAccess, KeepWorkingGuide → IndexingForegroundModule
+  IndexingForeground: {
+    start: jest.fn(async () => true),
+    update: jest.fn(),
+    setAwake: jest.fn(),
+    stop: jest.fn(),
+    // the ways back into indexing (IndexingWork, KeepReadingNote)
+    setTexts: jest.fn(),
+    setWorkLeft: jest.fn(),
+    offerKeepReading: jest.fn(),
+    notificationsShown: jest.fn(async () => true),
+    openNotificationSettings: jest.fn(async () => true),
+    // KeepWorkingGuide: battery saving and Android's battery list
+    batteryUnrestricted: jest.fn(async () => false),
+    openBatteryList: jest.fn(async () => true),
   },
   StorageModule: {
     openPDF: jest.fn(),
     shareImage: jest.fn(),
     openAllFilesAccessSettings: jest.fn(),
     hasAllFilesAccess: jest.fn(async () => true),
+    fileState: jest.fn(async () => 'present'),
   },
 });
 

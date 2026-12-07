@@ -47,7 +47,7 @@ Cyan (`Colors.found`) marks matches, marigold (`Colors.important`) marks
 | Part | Use it for |
 | --- | --- |
 | `AppText` | All text. `variant`: display, title, heading, body, bodyStrong, button, label, labelStrong, small, numeral. `color`: a `Colors` name or a raw colour. |
-| `Icon` | 40 stroke icons (`IconName`), 24dp grid. Silent unless given `accessibilityLabel`. `filled` for star/play/stop. |
+| `Icon` | 44 stroke icons (`IconName`), 24dp grid. Silent unless given `accessibilityLabel`. `filled` for star/play/stop. |
 | `PressableScale` | The base of every tappable thing: shrinks to 0.97 and springs back. |
 | `Button` | Text buttons. `variant`: primary (one per screen), secondary, ghost, danger, beam (finding only). `size`: regular 56dp / compact 48dp. `icon`, `iconAfter`, `loading`, `block`. |
 | `IconButton` | Round icon buttons, label required. `variant`: plain, tonal, onNight (viewer), beam (mic), primary. `selected` for toggles. |
@@ -65,7 +65,7 @@ Cyan (`Colors.found`) marks matches, marigold (`Colors.important`) marks
 | `Thumbnail` | Photo that fades in over a placeholder; small decode for low-RAM phones; icon fallback. |
 | `Reveal` | Staggered rise for lists (40ms steps, first 8 only). `playKey` replays it. |
 | `Segmented` | 2-3 choices (English / हिन्दी, All / Photos / Papers). |
-| `Sheet` / `SheetAction` | Bottom sheet with big action rows (the viewer's Share, Copy text, Important). |
+| `Sheet` / `SheetAction` | Bottom sheet with big action rows (Papers' "Add PDFs", removing a folder). |
 | `ToastProvider` / `useToast` | One short confirmation above the tab bar, read aloud by TalkBack. |
 | `TabBar` | The bottom bar (wired by `src/navigation/MainTabs.tsx`). |
 | `Screen` | Frame of every screen: `tone` canvas / surface / night. |

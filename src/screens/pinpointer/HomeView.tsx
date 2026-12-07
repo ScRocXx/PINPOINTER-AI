@@ -14,10 +14,13 @@ import {
   SearchField,
 } from '../../components/ui';
 import { StringKey, useStrings } from '../../i18n';
+import { noteInteraction } from '../../services/InteractionGate';
+import { WAIT_TEXT, type PauseReason } from '../../services/DeviceGate';
 import { Colors, GUTTER, Radius, Space, Tints } from '../../theme';
 import type { CollectionId } from '../../utils/Collections';
 import type { PinnedItem } from '../../utils/PinnedItems';
 import type { CollectionTileState } from '../../hooks/useHomeOverview';
+import { KeepWorkingCard } from '../../components/KeepWorkingCard';
 import { CollectionTile, ImportantShelf, RecentRow, TILE_ORDER } from './HomeParts';
 
 /** Newest photos a quick check looks at (GallerySync's QUICK_SYNC_LIMIT). */
@@ -37,6 +40,10 @@ export interface PhotoIndexing {
   /** Photos on the phone. null until known. */
   total: number | null;
   lastChecked: number | null;
+  /** Taking a break: the phone is hot, the battery low and not charging, or waiting for the charger (DeviceGate). */
+  waiting?: PauseReason | null;
+  /** Photo access was taken away (in Settings, or by Android for an unused app). */
+  off?: boolean;
 }
 
 export interface PaperIndexing {
@@ -67,6 +74,12 @@ export interface HomeViewProps {
 
   recent: string[];
   onOpenPhoto: (uri: string) => void;
+
+  /**
+   * The phone keeps stopping Pinpointer while it gets photos ready
+   * (PhoneStops): the card with Fix it and Not now, under the progress.
+   */
+  keepWorking?: { onFix: () => void; onNotNow: () => void } | null;
 
   /** For the greeting. Defaults to now (injectable for tests and previews). */
   now?: Date;
@@ -133,6 +146,7 @@ const HomeStatusArea: React.FC<
           value={status.value}
           actionLabel={t('progress.pause')}
           onAction={onPause}
+          note={photos.waiting ? t(WAIT_TEXT[photos.waiting]) : undefined}
           testID="home-progress"
         />
       );
@@ -176,18 +190,24 @@ const HomeStatusArea: React.FC<
         />
       );
     case 'checked': {
+      // No photo access: no green tick, say so, and the button asks again.
+      const allChecked = !!photos.lastChecked && !photos.off;
       const lines = [
-        photos.lastChecked ? t('home.photosChecked', { when: ago(photos.lastChecked) }) : t('home.notCheckedYet'),
+        photos.off
+          ? t('home.photosOff')
+          : photos.lastChecked
+            ? t('home.photosChecked', { when: ago(photos.lastChecked) })
+            : t('home.notCheckedYet'),
         papers.lastChecked ? t('home.papersChecked', { when: ago(papers.lastChecked) }) : null,
       ].filter((l): l is string => !!l);
       return (
         <View style={styles.checked} testID="home-checked">
           <View style={styles.checkedTop}>
-            <View style={[styles.checkedBadge, photos.lastChecked ? styles.checkedBadgeDone : null]}>
+            <View style={[styles.checkedBadge, allChecked ? styles.checkedBadgeDone : null]}>
               <Icon
-                name={photos.lastChecked ? 'check' : 'clock'}
+                name={photos.off ? 'photos' : allChecked ? 'check' : 'clock'}
                 size={22}
-                color={photos.lastChecked ? Colors.success : Colors.textSecondary}
+                color={allChecked ? Colors.success : Colors.textSecondary}
                 strokeWidth={2.25}
               />
             </View>
@@ -201,11 +221,13 @@ const HomeStatusArea: React.FC<
           </View>
           <View style={styles.checkedAction}>
             <Button
-              label={photos.lastChecked ? t('progress.checkAgain') : t('home.checkNow')}
+              label={
+                photos.off ? t('onboarding.allowPhotos') : photos.lastChecked ? t('progress.checkAgain') : t('home.checkNow')
+              }
               onPress={() => onCheck(false)}
               variant="ghost"
               size="compact"
-              icon="refresh"
+              icon={photos.off ? 'photos' : 'refresh'}
               testID="home-check"
             />
           </View>
@@ -235,6 +257,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   onOpenPinned,
   recent,
   onOpenPhoto,
+  keepWorking,
   now,
 }) => {
   const { t } = useStrings();
@@ -260,6 +283,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
         contentContainerStyle={styles.page}
         showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled"
+        onScroll={noteInteraction}
+        scrollEventThrottle={100}
         testID="home-scroll"
       >
         <Reveal index={0} style={styles.header}>
@@ -303,6 +328,10 @@ export const HomeView: React.FC<HomeViewProps> = ({
         <Reveal index={3} style={styles.gutter}>
           <HomeStatusArea photos={photos} papers={papers} onCheck={onCheck} onPause={onPause} onResume={onResume} />
         </Reveal>
+
+        {keepWorking ? (
+          <KeepWorkingCard onFix={keepWorking.onFix} onNotNow={keepWorking.onNotNow} style={styles.gutter} />
+        ) : null}
 
         <View style={styles.section}>
           <AppText variant="heading" accessibilityRole="header" style={styles.sectionTitle}>
@@ -372,7 +401,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    // Large system fonts: "On this phone" goes under the name instead of over it.
+    flexWrap: 'wrap',
     gap: Space.md,
+    rowGap: Space.sm,
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: Space.sm + 2, flexShrink: 1 },
   privacy: {

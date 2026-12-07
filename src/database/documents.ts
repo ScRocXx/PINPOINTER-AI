@@ -5,6 +5,7 @@ import { maskSensitiveData } from '../utils/DataMasking';
 import { visibleContent, withSearchTail } from '../utils/SearchKeys';
 import { AppLogger } from '../utils/AppLogger';
 import { getDb, isFtsAvailable, isVecAvailable } from './connection';
+import { writeIndexingState } from './indexingState';
 import type { DocumentRecord } from './types';
 
 /** A raw row as returned by op-sqlite query results. */
@@ -16,12 +17,23 @@ interface RawRow {
   type: string;
   detection_type: string;
   timestamp: number;
+  taken_at?: number | null;
 }
 
 /**
  * Maps raw DB rows to DocumentRecord objects.
  * @internal Shared with search.ts; not part of the public barrel.
  */
+/**
+ * What a photo without any text or label is stored as: a row is still needed
+ * for its CLIP vector. Word search never returns such rows (FINDINGS 8:
+ * "image", "img", "imag" listed 50 random photos).
+ */
+export const NO_TEXT = 'image';
+
+/** True for a row that holds no words, only the NO_TEXT placeholder. */
+export const isNoTextRow = (doc: { content?: string | null }): boolean => (doc.content ?? '').trim() === NO_TEXT;
+
 export const processResults = (
   result: { rows?: Array<Record<string, unknown>> } | null | undefined
 ): DocumentRecord[] => {
@@ -36,6 +48,7 @@ export const processResults = (
       type: r.type,
       detection_type: r.detection_type,
       timestamp: r.timestamp,
+      takenAt: typeof r.taken_at === 'number' ? r.taken_at : null,
     };
   }) as DocumentRecord[];
 };
@@ -69,10 +82,14 @@ export const indexDocument = (
   content: string,
   filePath: string,
   type: 'IMAGE' | 'DOCUMENT',
-  detection_type: 'TEXT' | 'OBJECT'
+  detection_type: 'TEXT' | 'OBJECT',
+  /** When the photo was taken or the PDF last changed (ms), for date searches. */
+  takenAt: number | null = null,
 ): number | null => {
-  // C2 fix: Mask PII (Aadhaar/PAN/phone) at the single chokepoint so no caller can bypass it
+  // C2 fix: Mask PII (Aadhaar, PAN, phone, account, card, PNR) at the single chokepoint so no
+  // caller can bypass it: the words and the title (a PDF's title can be its file name).
   content = maskSensitiveData(content ?? '');
+  title = title == null ? null : maskSensitiveData(title);
   // Sound keys + concept ids for Indian-language search (after masking, so
   // they are built from what is actually stored).
   if (content.trim()) content = withSearchTail(content, title);
@@ -98,8 +115,8 @@ export const indexDocument = (
     // Always DELETE first to ensure FTS triggers fire correctly for updates
     db.executeSync('DELETE FROM document_index WHERE filePath = ?', [filePath]);
     db.executeSync(
-      'INSERT INTO document_index (title, content, filePath, type, detection_type, timestamp) VALUES (?, ?, ?, ?, ?, ?)',
-      [title, content.trim(), filePath, type, detection_type, Date.now()]
+      'INSERT INTO document_index (title, content, filePath, type, detection_type, timestamp, taken_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [title, content.trim(), filePath, type, detection_type, Date.now(), takenAt]
     );
     const idResult = db.executeSync('SELECT last_insert_rowid() as id');
     const idRows = idResult?.rows || [];
@@ -140,6 +157,38 @@ export const listIndexedFiles = (afterId: number, limit: number): Array<{ id: nu
   }
 };
 
+/** One page of rows with their stored text, in id order, for re-keying the search tail. */
+export const listContentAfter = (
+  afterId: number,
+  limit: number,
+): Array<{ id: number; title: string | null; content: string | null }> => {
+  try {
+    const result = getDb().executeSync(
+      'SELECT id, title, content FROM document_index WHERE id > ? ORDER BY id LIMIT ?',
+      [afterId, limit]
+    );
+    return (result?.rows ?? []) as unknown as Array<{ id: number; title: string | null; content: string | null }>;
+  } catch (e) {
+    AppLogger.warn('DB', 'listContentAfter failed:', e);
+    return [];
+  }
+};
+
+/** Replace one row's stored text; the fts_update trigger keeps the search index in step. */
+export const updateDocumentContent = (id: number, content: string): void => {
+  getDb().executeSync('UPDATE document_index SET content = ? WHERE id = ?', [content, id]);
+};
+
+/** Records when a file's content dates from (photo taken, PDF changed), in ms. */
+export const setTakenAt = (filePath: string, takenAt: number | null | undefined): void => {
+  if (typeof takenAt !== 'number' || !Number.isFinite(takenAt)) return;
+  try {
+    getDb().executeSync('UPDATE document_index SET taken_at = ? WHERE filePath = ?', [takenAt, filePath]);
+  } catch (e) {
+    AppLogger.warn('DB', 'setTakenAt failed:', e);
+  }
+};
+
 /** Returns the total number of indexed documents */
 export const getIndexedCount = (): number => {
   try {
@@ -164,8 +213,10 @@ export const clearIndex = () => {
     if (isVecAvailable()) {
       try { db.executeSync('DELETE FROM vec_index'); } catch { }
     }
-    // Forget per-file progress too, so the next sync redoes every file.
+    // Forget per-file progress too, so the next sync redoes every file,
+    // and where the full photo check stopped, so it starts from the top.
     try { db.executeSync('DELETE FROM files'); } catch { }
+    writeIndexingState('gallery_cursor', null);
     AppLogger.info('DB', 'Index cleared');
   } catch (e) {
     AppLogger.error('DB', 'Clear Failed:', e);
@@ -180,7 +231,7 @@ export const clearIndex = () => {
 export const getDocumentByPath = (filePath: string): DocumentRecord | null => {
   try {
     const result = getDb().executeSync(
-      `SELECT id, title, content, filePath, type, detection_type, timestamp
+      `SELECT id, title, content, filePath, type, detection_type, timestamp, taken_at
        FROM document_index
        WHERE filePath = ?
        LIMIT 1`,
@@ -200,7 +251,7 @@ export const getAllDocuments = (): DocumentRecord[] => {
     // NOTE: must be executeSync — the async execute() returns a Promise,
     // which processResults would read as "no rows" (empty vault on device).
     const result = db.executeSync(
-      `SELECT id, title, content, filePath, type, detection_type, timestamp
+      `SELECT id, title, content, filePath, type, detection_type, timestamp, taken_at
        FROM document_index
        WHERE type = 'DOCUMENT'
        ORDER BY timestamp DESC`
