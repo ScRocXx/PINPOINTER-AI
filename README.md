@@ -62,7 +62,7 @@ Each photo goes through a short, ordered set of steps:
 1. **Resize** the image so the next steps use less memory and battery.
 2. **Read the text** with ML Kit OCR (Latin + Devanagari scripts), then filter out garbage text.
 3. **Label the image** with ML Kit only when no useful text was found.
-4. **Embed the image** with MobileCLIP so it can be found by what it shows ("dog on beach"), not only by its text.
+4. **Embed the image** with Meta's PE-Core model so it can be found by what it shows ("dog on beach"), not only by its text.
 
 **Why This Matters**: Labeling only runs when OCR finds nothing useful, so text-heavy images skip that step.
 
@@ -87,7 +87,7 @@ A sophisticated 5-phase hybrid parser engineered for PDF mastery:
 Lightning-fast, fully offline search engine:
 
 - **Full-text search** with SQLite FTS5.
-- **Meaning search** with MobileCLIP vectors in sqlite-vec, merged with the text results (reciprocal rank fusion).
+- **Meaning search** with PE-Core vectors in sqlite-vec, merged with the text results (reciprocal rank fusion).
 - **Fallbacks** to synonyms and Soundex sound matching, so typos still find results.
 - **Indian-language search**: Hindi and other Indian scripts are matched through sound keys and a small concept table, so "बिल" and "bill" find the same documents.
 
@@ -138,7 +138,7 @@ Lightning-fast, fully offline search engine:
 | **Frontend** | React Native 0.83, TypeScript |
 | **Backend** | Native Android Modules (Kotlin, Java) |
 | **Database** | SQLite (op-sqlite) + FTS5 + sqlite-vec |
-| **ML/AI** | Google ML Kit, MobileCLIP2-S0 (int8) on ONNX Runtime |
+| **ML/AI** | Google ML Kit, Meta PE-Core-S16 (int8, Apache 2.0) on ONNX Runtime |
 | **OCR** | ML Kit Latin + Devanagari |
 | **Search** | FTS5 + vector search, Soundex and Indian-language sound keys |
 | **Speech** | On-device speech-to-text with sherpa-onnx (Whisper base.en) |
@@ -151,7 +151,7 @@ Lightning-fast, fully offline search engine:
 - Node.js 18+
 - Android SDK and NDK, with a device or emulator (arm64)
 - JDK 17+
-- Python 3, only if you want to export the CLIP models
+- Python 3, only if you want to make the photo search model
 
 Android is the only supported platform.
 
@@ -168,12 +168,13 @@ Android is the only supported platform.
    npm install
    ```
 
-3. **Optional: export the CLIP models** for search by meaning:
+3. **Optional: make the photo search model** for search by meaning:
    ```bash
-   pip install mobileclip torch onnx onnxruntime
-   python scripts/export_mobileclip.py
+   pip install torch open_clip_torch timm onnx onnxruntime pillow
+   python scripts/export_photo_model.py
+   python scripts/shrink_whisper.py      # voice model: 78 MB smaller
    ```
-   Copy `vision_encoder_int8.onnx`, `text_encoder_int8.onnx` and the vocab file into `android/app/src/main/assets/models/clip/`. Without them the app still works, using text search only.
+   Both write straight into `android/app/src/main/assets/models/`.
 
 4. **Run the app:**
    ```bash
@@ -197,7 +198,7 @@ src/
 ├── database/          # SQLite setup, migrations, search, vectors, per-file state
 └── utils/             # Vision/Document pipelines, Indian-language text, PII masking, sync
 android/app/src/main/java/com/pinpointer/app/
-                       # Native modules: MobileCLIP, PDF, speech, storage, document access, background job
+                       # Native modules: photo search, PDF, speech, storage, document access, background job
 ```
 
 ### Checks
