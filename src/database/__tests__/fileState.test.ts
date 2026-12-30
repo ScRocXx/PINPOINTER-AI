@@ -6,7 +6,6 @@
  * the files table, PRAGMA user_version and the backfill query.
  */
 import {
-  CURRENT_EMBED_MODEL,
   MAX_ATTEMPTS,
   getFileState,
   getIndexingStats,
@@ -20,7 +19,7 @@ import {
   type FileState,
 } from '../fileState';
 import { clearIndex, indexDocument } from '../documents';
-import { getImagesMissingEmbeddings, indexEmbedding } from '../vectors';
+import { getImagesMissingEmbeddings, hasEmbedding, indexEmbedding } from '../vectors';
 import { SCHEMA_VERSION, getDb, getSchemaVersion, setupDatabase } from '../connection';
 
 type MockDb = { __reset: () => void; files: Map<string, FileState>; userVersion: number };
@@ -56,11 +55,40 @@ describe('migrations', () => {
     setupDatabase();
 
     expect(getSchemaVersion()).toBe(SCHEMA_VERSION);
-    expect(getFileState('file:///p1.jpg')).toMatchObject({
-      ocr_status: 'done', embed_status: 'done', embed_model: CURRENT_EMBED_MODEL,
-    });
+    // Its words are kept, but its vector came from an older photo model.
+    expect(getFileState('file:///p1.jpg')).toMatchObject({ ocr_status: 'done', embed_status: 'pending', embed_model: null });
+    expect(hasEmbedding(withVec)).toBe(false);
     expect(getFileState('file:///p2.jpg')).toMatchObject({ ocr_status: 'done', embed_status: 'pending' });
     expect(getFileState('file:///d1.pdf')).toMatchObject({ kind: 'DOCUMENT', ocr_status: 'done', embed_status: 'skipped' });
+  });
+
+  test('a new photo model starts photo search again, and only that', () => {
+    const id = indexDocument(null, 'bill text', URI, 'IMAGE', 'TEXT')!;
+    noteFileSeen(URI, 'IMAGE');
+    markOcrDone(URI);
+    indexEmbedding(id, vec());
+    markEmbedDone(URI, 'mobileclip2-s0');
+    // This one used up its tries on a model that never loaded.
+    const tired = 'file:///gallery/b.jpg';
+    indexDocument(null, 'image', tired, 'IMAGE', 'OBJECT');
+    noteFileSeen(tired, 'IMAGE');
+    markOcrDone(tired);
+    for (let i = 0; i < 3; i++) markStageFailed(tired, 'embed', 'no model');
+    // And this one's words could not be read: not the photo model's business.
+    const unread = 'file:///gallery/c.jpg';
+    noteFileSeen(unread, 'IMAGE');
+    markStageFailed(unread, 'ocr', 'boom');
+    mockDb().userVersion = 2;
+
+    setupDatabase();
+
+    expect(getSchemaVersion()).toBe(SCHEMA_VERSION);
+    expect(hasEmbedding(id)).toBe(false);
+    for (const uri of [URI, tired]) {
+      expect(getFileState(uri)).toMatchObject({ ocr_status: 'done', embed_status: 'pending', embed_model: null, attempts: 0 });
+    }
+    expect(getFileState(unread)).toMatchObject({ ocr_status: 'failed', attempts: 1 });
+    expect(getImagesMissingEmbeddings().map(m => m.filePath).sort()).toEqual([URI, tired].sort());
   });
 
   test('runs each migration once: a second setup does not overwrite state', () => {

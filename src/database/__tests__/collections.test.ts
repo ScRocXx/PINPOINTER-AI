@@ -4,7 +4,7 @@
  */
 import * as connection from '../connection';
 import { indexDocument } from '../documents';
-import { searchDocuments } from '../search';
+import { MAX_VECTOR_DISTANCE, searchDocuments } from '../search';
 import { getCollectionPreview, getSimilarPhotos } from '../collections';
 import { countCheckedFiles, markOcrDone, markStageFailed, noteFileSeen } from '../fileState';
 import { getCollection } from '../../utils/Collections';
@@ -103,7 +103,7 @@ describe('getSimilarPhotos', () => {
     expect(sql).toMatch(/k = \?/);
     expect(sql).toMatch(/d\.type = 'IMAGE'/);
     expect(params[1]).toBe(9);
-    expect(params[2]).toBe(1.26);
+    expect(params[2]).toBe(MAX_VECTOR_DISTANCE);
   });
 
   test('a vector query error gives no photos', () => {

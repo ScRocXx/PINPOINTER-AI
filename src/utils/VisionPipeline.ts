@@ -22,7 +22,7 @@ export interface VisionResult {
     search_index: string[];
     /** Audit field — tells whether object detection ran or was bypassed */
     optimized_status: string;
-    /** 512-dim MobileCLIP embedding vector (null if encoding failed) */
+    /** 512-dim photo search vector (null if encoding failed) */
     embedding: Float32Array | null;
 }
 

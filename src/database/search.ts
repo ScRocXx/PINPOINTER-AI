@@ -34,10 +34,13 @@ const SYNONYM_GROUPS: string[][] = [
 // ─── Semantic relevance cutoff ──────────────────────────────────────────────
 // vec_index uses L2 distance. Both CLIP vectors are unit length, so
 // distance = sqrt(2 - 2·cosine). Without a cutoff the 50 nearest photos are
-// returned for every query, even nonsense. 1.26 keeps matches with cosine
-// similarity ≳ 0.21, a typical floor for a real CLIP text→image match.
-// Tune on device: lower = stricter, fewer semantic results.
-export const MAX_VECTOR_DISTANCE = 1.26;
+// returned for every query, even nonsense. Every model needs its own limit:
+// for PE-Core-S16, right photos sit around 1.21 and wrong ones around 1.27.
+// Measured on 663 photos and 67 one-word searches: at 1.205, 93% of searches
+// find a right photo and most of what shows is right; at 1.26 (the limit for
+// the old MobileCLIP model) every search would show a third of the gallery.
+// Lower = stricter, fewer look-alikes.
+export const MAX_VECTOR_DISTANCE = 1.205;
 
 /**
  * Expand a search word with synonyms if it matches any group.

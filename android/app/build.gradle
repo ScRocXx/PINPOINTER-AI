@@ -35,6 +35,12 @@ android {
     }
     androidResources {
         noCompress += ["onnx", "bin", "txt", "ort"]
+        // The model folder also collects files the app never opens: the full-size
+        // copies in the Whisper download, its test recordings, and old text-to-speech
+        // archives. They were 512 MB of the app. "clip" is Apple's old photo model, which
+        // its licence doesn't allow in an app. The first line is Android's default.
+        ignoreAssetsPattern "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~:" +
+                "!*-encoder.onnx:!*-decoder.onnx:!test_wavs:!sherpa-onnx.bin:!vits-piper.bin:!clip"
     }
 
     defaultConfig {
@@ -44,7 +50,8 @@ android {
         versionCode 1
         versionName "1.0"
         ndk {
-            abiFilters "arm64-v8a", "x86_64", "x86", "armeabi-v7a"
+            // Every real phone is one of these two. (x86_64 is for emulators: see debug.)
+            abiFilters "arm64-v8a", "armeabi-v7a"
         }
     }
     signingConfigs {
@@ -58,6 +65,9 @@ android {
     buildTypes {
         debug {
             signingConfig signingConfigs.debug
+            ndk {
+                abiFilters "x86_64"
+            }
         }
         release {
             // Caution! In production, you need to generate your own keystore file.
@@ -75,9 +85,60 @@ android {
             "**/libjsi.so",
             "**/libfbjni.so",
             "**/libfolly_runtime.so",
-            "**/libreactnative.so",
-            "**/libonnxruntime.so"
+            "**/libreactnative.so"
+            // No pickFirst for libonnxruntime.so on purpose: there must be exactly
+            // one copy (see onnxruntime.gradle), so a second one should fail the build.
         ]
+        // Never loaded: sherpa-onnx's C and C++ interfaces (the app uses its Java one)
+        // and op-sqlite's sync add-on (off in package.json).
+        jniLibs {
+            excludes += ["**/libsherpa-onnx-c-api.so", "**/libsherpa-onnx-cxx-api.so", "**/libcrsqlite.so"]
+        }
+    }
+}
+
+// One ONNX Runtime for voice (sherpa-onnx) and photo meaning (MobileCLIP).
+// Why and how: see onnxruntime.gradle. This replaces the old manual fix_aar.py.
+apply from: "onnxruntime.gradle"
+def sherpaOnnxVersion = "1.13.6"   // keep in sync with SHERPA_ONNX_VERSION in download-models.js
+def onnxRuntimeVersion = "1.27.0"  // Java API for MobileCLIP; 1.27+ for Play's 16 KB page rule (see onnxruntime.gradle)
+def sherpaOnnxAar = file("libs/sherpa-onnx-${sherpaOnnxVersion}.aar")
+configurations {
+    onnxRuntimeAar {
+        canBeConsumed = false
+        transitive = false
+    }
+}
+dependencies {
+    onnxRuntimeAar "com.microsoft.onnxruntime:onnxruntime-android:${onnxRuntimeVersion}@aar"
+}
+def patchOnnxRuntimeAar = tasks.register("patchOnnxRuntimeAar") {
+    description = "onnxruntime-android without its own runtime, linked to sherpa-onnx's runtime"
+    def ortAar = configurations.onnxRuntimeAar
+    def outAar = layout.buildDirectory.file(
+            "intermediates/onnxruntime/onnxruntime-android-${onnxRuntimeVersion}-shared-runtime.aar")
+    inputs.files(ortAar, sherpaOnnxAar)
+    inputs.file("onnxruntime.gradle")
+    outputs.file(outAar)
+    doLast {
+        OrtAarPatch.patchOrtAar(ortAar.singleFile, sherpaOnnxAar, outAar.get().asFile).each {
+            logger.lifecycle("onnxruntime JNI retargeted: ${it}")
+        }
+    }
+}
+
+// A release must carry the small voice model and the photo search model.
+tasks.configureEach { task ->
+    if (task.name == "mergeReleaseAssets") {
+        task.doLast {
+            def models = new File(task.outputDir.get().asFile, "models")
+            if (new File(models, "whisper/base.en-decoder.int8.onnx").length() > 60_000_000) {
+                logger.warn("The voice model is 78 MB bigger than it needs to be: run python scripts/shrink_whisper.py")
+            }
+            if (!new File(models, "photo/image_encoder_int8.onnx").exists()) {
+                logger.warn("No photo search model: run python scripts/export_photo_model.py")
+            }
+        }
     }
 }
 
@@ -99,13 +160,13 @@ dependencies {
     // 2. The "Devanagari" model (for Hindi)
     implementation 'com.google.mlkit:text-recognition-devanagari:16.0.0'
 
-    // 4. ONNX Runtime Android - Java/Kotlin API for MobileCLIP inference
-    // Must come BEFORE fileTree so pickFirst grabs the full libonnxruntime.so from this package
-    // and NOT the stripped one from sherpa-onnx.aar
-    implementation 'com.microsoft.onnxruntime:onnxruntime-android:1.20.0'
+    // 3. sherpa-onnx for on-device STT. Its libonnxruntime.so is the app's only copy.
+    implementation files(sherpaOnnxAar)
 
-    // 3. sherpa-onnx for on-device STT + TTS
-    implementation fileTree(dir: 'libs', include: ['*.aar'])
+    // 4. ONNX Runtime Java API for MobileCLIP, without its own libonnxruntime.so and
+    //    linked to sherpa-onnx's (see onnxruntime.gradle). Don't add the plain Maven
+    //    dependency back: two runtimes means voice or photo search fails to load.
+    implementation files(patchOnnxRuntimeAar)
 
 
     // The version of react-native is set by the React Native Gradle Plugin

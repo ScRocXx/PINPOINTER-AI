@@ -1,0 +1,179 @@
+/**
+ * One ONNX Runtime for both sherpa-onnx (voice) and MobileCLIP (photo meaning).
+ *
+ * Both libraries need libonnxruntime.so, and an APK can hold only one file of
+ * that name. sherpa-onnx bundles ONNX Runtime 1.27.1, and onnxruntime-android
+ * (the Java API MobileCLIPModule uses) ships its own build. ONNX Runtime
+ * exports its one C entry point under a version tag (OrtGetApiBase@VERS_x.y.z)
+ * and Android's linker enforces that tag, so with two different builds one of
+ * the two JNI libraries always fails to load:
+ *   - sherpa's copy kept   -> libonnxruntime4j_jni.so can't find its tag (no CLIP)
+ *   - the other copy kept  -> libsherpa-onnx-jni.so can't find VERS_1.27.1 (no voice)
+ * Maven has no onnxruntime-android 1.27.1, so the versions can't simply match.
+ *
+ * The fix: keep sherpa's runtime as the only copy, and point the
+ * onnxruntime-android JNI glue at its version tag. The glue asks the runtime
+ * for the C API version it was built with (27 for 1.27.0) through
+ * OrtGetApiBase, and a runtime serves its own and every older API version, so
+ * this is a supported pairing as long as sherpa's runtime is the same or newer.
+ * Only the version tag in the glue library's ELF version-needs table (2 bytes)
+ * and its hash are rewritten; no code changes.
+ *
+ * Use onnxruntime-android 1.27.0 or newer: older JNI glue (1.20.0) is built
+ * with 4 KB page alignment, which Play rejects for apps targeting Android 15+.
+ *
+ * This replaces the old manual fix_aar.py, so a clean clone builds the same way.
+ */
+
+import java.util.zip.ZipEntry
+import java.util.zip.ZipFile
+import java.util.zip.ZipOutputStream
+
+ext.OrtAarPatch = [:]
+
+/** SysV ELF hash, as stored in vna_hash / vd_hash. */
+OrtAarPatch.elfHash = { String name ->
+    long h = 0
+    for (byte b : name.getBytes("US-ASCII")) {
+        h = ((h << 4) + (b & 0xff)) & 0xffffffffL
+        long g = h & 0xf0000000L
+        if (g != 0) h ^= (g >>> 24)
+        h &= ~g & 0xffffffffL
+    }
+    return h
+}
+
+/** Little-endian ELF reader for the few fields we need (ELF32 and ELF64). */
+OrtAarPatch.elf = { byte[] data ->
+    def buf = java.nio.ByteBuffer.wrap(data).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+    if (data.length < 64 || data[0] != 0x7f || data[1] != 0x45 || data[2] != 0x4c || data[3] != 0x46) {   // \x7fELF
+        throw new GradleException("not an ELF file")
+    }
+    if (data[5] != 1) throw new GradleException("big-endian ELF is not supported")
+    boolean is64 = data[4] == 2
+    long shoff = is64 ? buf.getLong(0x28) : (buf.getInt(0x20) & 0xffffffffL)
+    int shentsize = buf.getShort(is64 ? 0x3a : 0x2e) & 0xffff
+    int shnum = buf.getShort(is64 ? 0x3c : 0x30) & 0xffff
+    def sections = (0..<shnum).collect { i ->
+        int base = (int) (shoff + (long) i * shentsize)
+        [
+            type  : buf.getInt(base + 4) & 0xffffffffL,
+            offset: is64 ? buf.getLong(base + 0x18) : (buf.getInt(base + 0x10) & 0xffffffffL),
+            size  : is64 ? buf.getLong(base + 0x20) : (buf.getInt(base + 0x14) & 0xffffffffL),
+            link  : buf.getInt(base + (is64 ? 0x28 : 0x18)),
+        ]
+    }
+    def cstr = { long off ->
+        int end = (int) off
+        while (data[end] != 0) end++
+        new String(data, (int) off, end - (int) off, "US-ASCII")
+    }
+    return [buf: buf, sections: sections, cstr: cstr]
+}
+
+/** The version tag a libonnxruntime.so defines, e.g. "VERS_1.27.1". */
+OrtAarPatch.definedVersion = { byte[] lib ->
+    def e = OrtAarPatch.elf(lib)
+    def verdef = e.sections.find { it.type == 0x6ffffffdL }   // SHT_GNU_verdef
+    if (verdef == null) throw new GradleException("libonnxruntime.so has no version definitions")
+    long dynstr = e.sections[verdef.link].offset
+    long off = verdef.offset
+    while (true) {
+        int flags = e.buf.getShort((int) off + 2) & 0xffff
+        long aux = e.buf.getInt((int) off + 12) & 0xffffffffL
+        long next = e.buf.getInt((int) off + 16) & 0xffffffffL
+        String name = e.cstr(dynstr + (e.buf.getInt((int) (off + aux)) & 0xffffffffL))
+        if ((flags & 1) == 0 && name.startsWith("VERS_")) return name   // skip VER_FLG_BASE
+        if (next == 0) break
+        off += next
+    }
+    throw new GradleException("libonnxruntime.so defines no VERS_ tag")
+}
+
+/**
+ * Rewrites, in place, the version tag `lib` needs from libonnxruntime.so.
+ * Returns the old tag. Tags must be the same length so nothing moves.
+ */
+OrtAarPatch.retargetVersionNeed = { byte[] lib, String newTag ->
+    def e = OrtAarPatch.elf(lib)
+    def verneed = e.sections.find { it.type == 0x6ffffffeL }  // SHT_GNU_verneed
+    if (verneed == null) throw new GradleException("no version-needs section")
+    long dynstr = e.sections[verneed.link].offset
+    long off = verneed.offset
+    String oldTag = null
+    while (true) {
+        int cnt = e.buf.getShort((int) off + 2) & 0xffff
+        String file = e.cstr(dynstr + (e.buf.getInt((int) off + 4) & 0xffffffffL))
+        long aux = off + (e.buf.getInt((int) off + 8) & 0xffffffffL)
+        long next = e.buf.getInt((int) off + 12) & 0xffffffffL
+        if (file == "libonnxruntime.so" || file.startsWith("libonnxruntime.so.")) {   // .so.1 on desktop Linux
+            for (int i = 0; i < cnt; i++) {
+                long nameOff = dynstr + (e.buf.getInt((int) aux + 8) & 0xffffffffL)
+                String name = e.cstr(nameOff)
+                if (name.startsWith("VERS_")) {
+                    if (name.length() != newTag.length()) {
+                        throw new GradleException("cannot retarget ${name} to ${newTag}: different length")
+                    }
+                    oldTag = name
+                    byte[] bytes = newTag.getBytes("US-ASCII")
+                    System.arraycopy(bytes, 0, lib, (int) nameOff, bytes.length)
+                    e.buf.putInt((int) aux, (int) OrtAarPatch.elfHash(newTag))
+                }
+                aux += e.buf.getInt((int) aux + 12) & 0xffffffffL
+            }
+        }
+        if (next == 0) break
+        off += next
+    }
+    if (oldTag == null) throw new GradleException("no VERS_ need on libonnxruntime.so")
+    return oldTag
+}
+
+/** Reads one entry of a zip (AAR) into memory, or null. */
+OrtAarPatch.readEntry = { File zip, String name ->
+    new ZipFile(zip).withCloseable { z ->
+        def entry = z.getEntry(name)
+        entry == null ? null : z.getInputStream(entry).withCloseable { it.bytes }
+    }
+}
+
+/**
+ * Writes a copy of the onnxruntime-android AAR without its libonnxruntime.so,
+ * with each ABI's libonnxruntime4j_jni.so retargeted to the version tag of
+ * sherpa-onnx's runtime for that ABI.
+ */
+OrtAarPatch.patchOrtAar = { File ortAar, File sherpaAar, File outAar ->
+    if (!sherpaAar.exists()) {
+        throw new GradleException("Missing ${sherpaAar}. Run `node download-models.js` (npm install runs it).")
+    }
+    outAar.parentFile.mkdirs()
+    def report = []
+    new ZipFile(ortAar).withCloseable { src ->
+        new ZipOutputStream(new FileOutputStream(outAar)).withCloseable { out ->
+            src.entries().each { ZipEntry entry ->
+                def m = entry.name =~ /^jni\/([^\/]+)\/(lib[^\/]+\.so)$/
+                if (m.matches() && m.group(2) == "libonnxruntime.so") return   // sherpa's copy is used
+                byte[] bytes = src.getInputStream(entry).withCloseable { it.bytes }
+                if (m.matches() && m.group(2) == "libonnxruntime4j_jni.so") {
+                    String abi = m.group(1)
+                    byte[] sherpaOrt = OrtAarPatch.readEntry(sherpaAar, "jni/${abi}/libonnxruntime.so")
+                    if (sherpaOrt == null) {
+                        throw new GradleException(
+                            "${sherpaAar.name} has no jni/${abi}/libonnxruntime.so. If fix_aar.py was run on it, " +
+                            "restore it with `git checkout -- android/app/libs/${sherpaAar.name}`.")
+                    }
+                    String tag = OrtAarPatch.definedVersion(sherpaOrt)
+                    String old = OrtAarPatch.retargetVersionNeed(bytes, tag)
+                    report << "${abi}: ${old} -> ${tag}"
+                }
+                def copy = new ZipEntry(entry.name)
+                copy.time = 315532800000L   // 1980-01-01, so the output is reproducible
+                out.putNextEntry(copy)
+                out.write(bytes)
+                out.closeEntry()
+            }
+        }
+    }
+    if (report.isEmpty()) throw new GradleException("${ortAar.name} has no libonnxruntime4j_jni.so")
+    return report
+}

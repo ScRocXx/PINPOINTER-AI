@@ -1,5 +1,5 @@
 /**
- * EmbeddingService.ts — MobileCLIP2-S0 ONNX inference bridge.
+ * EmbeddingService.ts — the photo search model (Meta's PE-Core-S16, ONNX).
  *
  * Wraps the native MobileCLIPModule to provide:
  *   - encodeImage(path) → Float32Array (512-dim, ~40-65ms background)
@@ -81,8 +81,8 @@ export const warmUpText = async (): Promise<boolean> => {
   }
 };
 
-/** The CLIP model files inside the APK (gitignored, made by scripts/export_mobileclip.py). */
-export const CLIP_MODEL_ASSETS = ['models/clip/vision_encoder_int8.onnx', 'models/clip/text_encoder_int8.onnx'] as const;
+/** The photo search model inside the APK (gitignored, made by scripts/export_photo_model.py). */
+export const CLIP_MODEL_ASSETS = ['models/photo/image_encoder_int8.onnx', 'models/photo/text_encoder_int8.onnx'] as const;
 
 /**
  * True when this build carries the CLIP models, so "search by what's in a

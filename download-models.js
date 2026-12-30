@@ -1,12 +1,10 @@
 /**
- * download-models.js — Build-time script to download sherpa-onnx models, AAR, and MobileCLIP2-S0 ONNX models.
+ * download-models.js — Build-time script to download the voice model and the sherpa-onnx AAR.
  * 
  * Downloads:
- *   1. Whisper Base (English, INT8 quantized) for STT (~165 MB)
- *   2. MobileCLIP2-S0 Vision Encoder (INT8) for semantic search (~11 MB)
- *   3. MobileCLIP2-S0 Text Encoder (INT8) for semantic search (~32 MB)
- *   4. OpenCLIP BPE Vocabulary for text tokenization (~1.3 MB)
- *   5. sherpa-onnx Android AAR
+ *   1. Whisper Base (English, INT8 quantized) for STT (~160 MB, ~82 MB after
+ *      `python scripts/shrink_whisper.py`)
+ *   2. sherpa-onnx Android AAR
  * 
  * Models are placed into android/app/src/main/assets/models/
  * AAR is placed into android/app/libs/
@@ -37,28 +35,13 @@ const MODELS = [
         url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2',
         extractTo: path.join(__dirname, 'android', 'app', 'src', 'main', 'assets', 'models', 'whisper'),
         type: 'archive',
+        // The archive also holds the full-size model (290 MB) and test recordings.
+        keep: ['base.en-encoder.int8.onnx', 'base.en-decoder.int8.onnx', 'base.en-tokens.txt'],
+        after: 'Now run `python scripts/shrink_whisper.py` (needs numpy and onnx): it makes this model 78 MB smaller.',
     },
-    // MobileCLIP2-S0 models are exported via scripts/export_mobileclip.py
-    // and placed manually into android/app/src/main/assets/models/clip/
-    // (App has no internet permission — all models bundled in APK)
-    // {
-    //     name: 'MobileCLIP2-S0 Vision Encoder (INT8)',
-    //     url: 'https://huggingface.co/ppointer/mobileclip2-s0-onnx/resolve/main/vision_encoder_int8.onnx',
-    //     dest: path.join(__dirname, 'android', 'app', 'src', 'main', 'assets', 'models', 'clip', 'vision_encoder.onnx'),
-    //     type: 'file',
-    // },
-    // {
-    //     name: 'MobileCLIP2-S0 Text Encoder (INT8)',
-    //     url: 'https://huggingface.co/ppointer/mobileclip2-s0-onnx/resolve/main/text_encoder_int8.onnx',
-    //     dest: path.join(__dirname, 'android', 'app', 'src', 'main', 'assets', 'models', 'clip', 'text_encoder.onnx'),
-    //     type: 'file',
-    // },
-    // {
-    //     name: 'OpenCLIP BPE Vocabulary',
-    //     url: 'https://huggingface.co/ppointer/mobileclip2-s0-onnx/resolve/main/bpe_simple_vocab_16e6.txt',
-    //     dest: path.join(__dirname, 'android', 'app', 'src', 'main', 'assets', 'models', 'clip', 'bpe_simple_vocab_16e6.txt'),
-    //     type: 'file',
-    // },
+    // The photo search model (Meta's PE-Core-S16, Apache 2.0) isn't downloaded
+    // here: `python scripts/export_photo_model.py` makes it and puts it in
+    // android/app/src/main/assets/models/photo/.
     // TTS models removed — not needed for Pinpointer's search flow.
     // Uncomment to re-enable TTS (adds ~155 MB to APK):
     // {
@@ -200,8 +183,18 @@ async function main() {
             console.log(`  📂 Extracting to: ${model.extractTo}`);
             extractArchive(archivePath, model.extractTo);
 
-            // Cleanup archive
+            // Cleanup: the archive, and what it holds that the app never opens
             fs.unlinkSync(archivePath);
+            if (model.keep) {
+                for (const name of fs.readdirSync(model.extractTo)) {
+                    if (!model.keep.includes(name)) {
+                        fs.rmSync(path.join(model.extractTo, name), { recursive: true, force: true });
+                    }
+                }
+            }
+            if (model.after) {
+                console.log(`  ${model.after}`);
+            }
             console.log(`  ✅ Done\n`);
         }
     }

@@ -17,7 +17,7 @@ import { AppLogger } from '../utils/AppLogger';
 import { getDb, isVecAvailable } from './connection';
 
 /** Bump when the image encoder changes, so old vectors get re-encoded. */
-export const CURRENT_EMBED_MODEL = 'mobileclip2-s0';
+export const CURRENT_EMBED_MODEL = 'pe-core-s16-256';
 
 /** A file that failed this many times is left alone until it changes on disk. */
 export const MAX_ATTEMPTS = 3;
