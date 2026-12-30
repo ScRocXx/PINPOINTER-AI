@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Animated, Modal, Pressable, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Duration, Ease, Elevation, GUTTER, Radius, Space, Touch } from '../../theme';
+import { Colors, Duration, Ease, GUTTER, Radius, Space, Spring, Touch } from '../../theme';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { useStrings } from '../../i18n';
 import { AppText } from './AppText';
@@ -22,7 +22,8 @@ export interface SheetProps {
 
 /**
  * A bottom sheet over a dim backdrop. Back button and a tap outside close
- * it. It slides up on open and down on close (instant with Reduce Motion).
+ * it. It springs up on open and slides down on close (instant with Reduce
+ * Motion).
  */
 export const Sheet: React.FC<SheetProps> = ({ visible, onClose, title, children, closeLabel, style, testID = 'sheet' }) => {
   const insets = useSafeAreaInsets();
@@ -42,12 +43,9 @@ export const Sheet: React.FC<SheetProps> = ({ visible, onClose, title, children,
       }
       return;
     }
-    const anim = Animated.timing(progress, {
-      toValue: visible ? 1 : 0,
-      duration: visible ? Duration.base : Duration.quick,
-      easing: visible ? Ease.standard : Ease.exit,
-      useNativeDriver: true,
-    });
+    const anim = visible
+      ? Animated.spring(progress, { toValue: 1, ...Spring.gentle, useNativeDriver: true })
+      : Animated.timing(progress, { toValue: 0, duration: Duration.quick, easing: Ease.exit, useNativeDriver: true });
     anim.start(({ finished }) => {
       if (finished && !visible) {
         setMounted(false);
@@ -61,10 +59,11 @@ export const Sheet: React.FC<SheetProps> = ({ visible, onClose, title, children,
   }
 
   const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [420, 0] });
+  const opacity = progress.interpolate({ inputRange: [0, 1], outputRange: [0, 1], extrapolate: 'clamp' });
 
   return (
     <Modal transparent visible onRequestClose={onClose} statusBarTranslucent animationType="none" testID={testID}>
-      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity: progress }]}>
+      <Animated.View style={[StyleSheet.absoluteFill, styles.scrim, { opacity }]}>
         <Pressable
           style={StyleSheet.absoluteFill}
           onPress={onClose}
@@ -77,7 +76,7 @@ export const Sheet: React.FC<SheetProps> = ({ visible, onClose, title, children,
         <Animated.View
           style={[
             styles.panel,
-            { paddingBottom: Space.lg + insets.bottom, transform: [{ translateY }] },
+            { paddingBottom: Space.lg + insets.bottom + UNDER, transform: [{ translateY }] },
             style,
           ]}
           accessibilityViewIsModal
@@ -95,6 +94,9 @@ export const Sheet: React.FC<SheetProps> = ({ visible, onClose, title, children,
     </Modal>
   );
 };
+
+/** Extra sheet below the screen edge, so the spring's overshoot never shows a gap. */
+const UNDER = 40;
 
 export interface SheetActionProps {
   icon: IconName;
@@ -123,11 +125,10 @@ export const SheetAction: React.FC<SheetActionProps> = ({ icon, label, onPress, 
       <View style={styles.actionIcon}>
         <Icon
           name={icon}
-          size={24}
+          size={26}
           color={color}
-          strokeWidth={2}
           filled={filled}
-          fillColor={icon === 'star' ? Colors.importantStar : undefined}
+          fillColor={icon === 'star' ? Colors.star : undefined}
         />
       </View>
       <View style={styles.actionText}>
@@ -152,15 +153,15 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: Radius.lg,
     borderTopRightRadius: Radius.lg,
     paddingHorizontal: GUTTER,
-    paddingTop: Space.sm,
-    ...Elevation.raised,
+    paddingTop: Space.md,
+    marginBottom: -40,
   },
   handle: {
     alignSelf: 'center',
-    width: 40,
+    width: 44,
     height: 5,
     borderRadius: 3,
-    backgroundColor: Colors.lineStrong,
+    backgroundColor: Colors.text,
     marginBottom: Space.md,
   },
   title: { marginBottom: Space.sm },
@@ -172,9 +173,9 @@ const styles = StyleSheet.create({
     paddingVertical: Space.sm,
   },
   actionIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.pill,
+    width: 52,
+    height: 52,
+    borderRadius: Radius.sm,
     backgroundColor: Colors.sunken,
     alignItems: 'center',
     justifyContent: 'center',

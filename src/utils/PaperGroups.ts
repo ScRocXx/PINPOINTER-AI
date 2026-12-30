@@ -1,7 +1,7 @@
 /**
- * PaperGroups: the six kinds of papers the Papers tab shows, built on the
+ * PaperGroups: the six folders the Papers tab shows, built on the
  * classifier's 20 categories. People look for "my ID", "a bill", "the bank
- * paper", not for "Driving License" vs "Voter ID", so the tiles stay few.
+ * paper", not for "Driving License" vs "Voter ID", so the folders stay few.
  */
 import type { DocumentRecord } from '../database';
 import type { StringKey } from '../i18n';
@@ -11,7 +11,7 @@ import { classifyDocument, type DocumentCategory } from './DocumentClassifier';
 
 export type PaperGroup = 'id' | 'bills' | 'bank' | 'medical' | 'tax' | 'other';
 
-/** Tile order on the Papers tab. */
+/** Folder order on the Papers tab. */
 export const PAPER_GROUPS: ReadonlyArray<PaperGroup> = ['id', 'bills', 'bank', 'medical', 'tax', 'other'];
 
 const GROUP_OF: Partial<Record<DocumentCategory, PaperGroup>> = {
@@ -33,7 +33,7 @@ const GROUP_OF: Partial<Record<DocumentCategory, PaperGroup>> = {
 export const groupOfCategory = (category: DocumentCategory): PaperGroup => GROUP_OF[category] ?? 'other';
 
 export interface PaperGroupLook {
-  /** Tile name ("ID cards"). */
+  /** Folder name ("ID cards"). */
   label: StringKey;
   /** Short tag on a row ("ID"). */
   kind: StringKey;
@@ -46,7 +46,7 @@ export const PAPER_GROUP_LOOK: Record<PaperGroup, PaperGroupLook> = {
   bills: { label: 'papers.cat.bills', kind: 'papers.kind.bill', icon: 'bill', tint: 'bill' },
   bank: { label: 'papers.cat.bank', kind: 'papers.kind.bank', icon: 'bank', tint: 'bank' },
   medical: { label: 'papers.cat.medical', kind: 'papers.kind.medical', icon: 'medicine', tint: 'medicine' },
-  tax: { label: 'papers.cat.tax', kind: 'papers.kind.tax', icon: 'papers', tint: 'other' },
+  tax: { label: 'papers.cat.tax', kind: 'papers.kind.tax', icon: 'papers', tint: 'tax' },
   other: { label: 'papers.cat.other', kind: 'papers.kind.other', icon: 'folder', tint: 'other' },
 };
 

@@ -2,7 +2,6 @@ import React from 'react';
 import { Text } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { Card, ListRow } from '../Card';
-import { CollectionCard } from '../CollectionCard';
 import { EmptyState } from '../EmptyState';
 import { ScreenHeader, SectionHeader } from '../Headers';
 import { HighlightedText, splitMatches } from '../HighlightedText';
@@ -83,17 +82,6 @@ describe('Card and ListRow', () => {
   });
 });
 
-describe('CollectionCard', () => {
-  it('speaks its label and count', async () => {
-    const onPress = jest.fn();
-    await render(<CollectionCard label="Bills" icon="bill" tint="bill" countLabel="12 found" onPress={onPress} />);
-    await fireEvent.press(screen.getByRole('button', { name: 'Bills, 12 found' }));
-    expect(onPress).toHaveBeenCalled();
-    await render(<CollectionCard label="Bank" icon="bank" tint="bank" onPress={onPress} />);
-    expect(screen.getByRole('button', { name: 'Bank' })).toBeTruthy();
-  });
-});
-
 describe('EmptyState', () => {
   it('shows a heading, body and both actions', async () => {
     const onAction = jest.fn();
@@ -128,7 +116,7 @@ describe('Headers', () => {
     const onBack = jest.fn();
     await render(
       <LanguageProvider initialLanguage="hi">
-        <ScreenHeader title="कागज़" subtitle="12" onBack={onBack} actions={<Text>A</Text>} size="compact" onNight />
+        <ScreenHeader title="कागज़" subtitle="12" onBack={onBack} actions={<Text>A</Text>} size="compact" place="papers" />
       </LanguageProvider>,
     );
     expect(screen.getByRole('header', { name: 'कागज़' })).toBeTruthy();
@@ -198,7 +186,7 @@ describe('ProgressCard', () => {
     expect(screen.getByTestId('icon-play', { includeHiddenElements: true })).toBeTruthy();
     await render(<ProgressCard title="All 3,400 photos ready" detail="Checked just now" state="done" actionLabel="Check again" onAction={jest.fn()} />);
     expect(screen.queryByTestId('progress-card-bar')).toBeNull();
-    expect(screen.getByTestId('icon-refresh', { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeTruthy();
     expect(screen.getByTestId('icon-check', { includeHiddenElements: true })).toBeTruthy();
   });
 

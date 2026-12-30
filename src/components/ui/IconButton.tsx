@@ -1,12 +1,11 @@
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { Colors, Elevation, HIT_SLOP, Radius, Touch } from '../../theme';
-import { BeamGradient } from './Beam';
+import { Colors, HIT_SLOP, Radius, Stroke, Touch } from '../../theme';
 import { Icon } from './Icon';
 import { IconName } from './iconPaths';
 import { PressableScale } from './PressableScale';
 
-export type IconButtonVariant = 'plain' | 'tonal' | 'onNight' | 'beam' | 'primary';
+export type IconButtonVariant = 'plain' | 'tonal' | 'paper' | 'onNight' | 'find' | 'primary';
 
 export interface IconButtonProps {
   icon: IconName;
@@ -14,11 +13,12 @@ export interface IconButtonProps {
   label: string;
   onPress?: () => void;
   /**
-   * - plain: icon only, on any light surface
-   * - tonal: soft grey circle (header actions)
+   * - plain: icon only, on any light surface or paint
+   * - tonal: quiet paper-grey circle
+   * - paper: white circle with an ink outline, on an awning
    * - onNight: for the dark photo viewer
-   * - beam: the mic and the Scan button
-   * - primary: violet circle
+   * - find: red, the mic only
+   * - primary: ink circle
    */
   variant?: IconButtonVariant;
   /** Visual diameter. The touch area never drops below 48dp. Default 48. */
@@ -39,8 +39,9 @@ export interface IconButtonProps {
 const ICON_COLOR: Record<IconButtonVariant, string> = {
   plain: Colors.text,
   tonal: Colors.text,
+  paper: Colors.text,
   onNight: Colors.onNight,
-  beam: Colors.onPrimary,
+  find: Colors.onFind,
   primary: Colors.onPrimary,
 };
 
@@ -64,14 +65,13 @@ export const IconButton: React.FC<IconButtonProps> = ({
   const visual = Math.max(size, 32);
   const extra = Math.max(0, (Touch.min - visual) / 2);
   const hitSlop = extra > 0 ? { top: extra, bottom: extra, left: extra, right: extra } : HIT_SLOP;
-  const color = iconColor ?? ICON_COLOR[variant];
 
   return (
     <PressableScale
       onPress={onPress}
       disabled={disabled}
       hitSlop={hitSlop}
-      pressedScale={0.92}
+      pressedScale={0.88}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={accessibilityHint}
@@ -85,13 +85,12 @@ export const IconButton: React.FC<IconButtonProps> = ({
         style,
       ]}
     >
-      {variant === 'beam' ? <BeamGradient style={StyleSheet.absoluteFill} /> : null}
       <View pointerEvents="none">
         <Icon
           name={icon}
-          size={iconSize ?? Math.round(visual * 0.5)}
-          color={color}
-          strokeWidth={2}
+          size={iconSize ?? Math.round(visual * 0.52)}
+          color={iconColor ?? ICON_COLOR[variant]}
+          strokeWidth={2.3}
           filled={filled}
           fillColor={fillColor}
         />
@@ -101,14 +100,15 @@ export const IconButton: React.FC<IconButtonProps> = ({
 };
 
 const styles = StyleSheet.create({
-  base: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  base: { alignItems: 'center', justifyContent: 'center' },
   disabled: { opacity: 0.4 },
 });
 
 const variantStyles = StyleSheet.create({
   plain: { backgroundColor: 'transparent' },
   tonal: { backgroundColor: Colors.sunken },
-  onNight: { backgroundColor: 'rgba(255,255,255,0.14)' },
-  beam: { backgroundColor: Colors.primary, ...Elevation.glow },
+  paper: { backgroundColor: Colors.surface, borderWidth: Stroke.ink, borderColor: Colors.outline },
+  onNight: { backgroundColor: 'rgba(255,255,255,0.16)' },
+  find: { backgroundColor: Colors.find },
   primary: { backgroundColor: Colors.primary },
 });

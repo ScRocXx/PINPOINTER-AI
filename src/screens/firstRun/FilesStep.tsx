@@ -89,12 +89,13 @@ export const FilesStep: React.FC<FilesStepProps> = ({ dots, direction, docs, onN
   return (
     <StepFrame
       testID="first-run-files"
+      place="papers"
+      art={stillOff ? null : <PapersArt />}
       direction={direction}
       dots={dots}
-      top={<IconButton icon="back" label={t('common.back')} onPress={onBack} testID="first-run-back" />}
+      top={<IconButton icon="back" variant="paper" size={52} label={t('common.back')} onPress={onBack} testID="first-run-back" />}
       actions={actions}
     >
-      {stillOff ? null : <PapersArt />}
       <View style={styles.text}>
         <AppText variant="title" accessibilityRole="header">
           {t('onboarding.filesTitle')}

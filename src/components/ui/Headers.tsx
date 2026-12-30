@@ -1,71 +1,85 @@
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { GUTTER, Layout, Space } from '../../theme';
+import { GUTTER, Layout, PlaceName, Space } from '../../theme';
 import { useStrings } from '../../i18n';
 import { AppText } from './AppText';
+import { Awning } from './Awning';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
 
 export interface ScreenHeaderProps {
   title: string;
-  /** A line under the title ("3,400 photos on this phone"). */
+  /** A line under the title ("3,400 photos ready to search"). */
   subtitle?: string;
+  /**
+   * Hang the title on this place's awning. The awning pads for the status
+   * bar itself, so its screen is `<Screen padTop={false}>`.
+   */
+  place?: PlaceName;
   /** Show a back arrow. */
   onBack?: () => void;
   backLabel?: string;
-  /** Buttons on the right (IconButtons). */
+  /** Buttons on the right (IconButtons, `paper` on an awning). */
   actions?: React.ReactNode;
-  /** `large` for tab roots (title 26sp); `compact` for pushed screens. */
+  /** `large` for tab roots; `compact` for pushed screens. */
   size?: 'large' | 'compact';
-  /** For the dark photo viewer. */
-  onNight?: boolean;
+  /** More on the awning, under the title (filters, a search field). */
+  children?: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
-/** The top of a screen. The title is a TalkBack heading. */
+/** The top of a screen: its name on a painted awning. The title is a TalkBack heading. */
 export const ScreenHeader: React.FC<ScreenHeaderProps> = ({
   title,
   subtitle,
+  place,
   onBack,
   backLabel,
   actions,
   size = 'large',
-  onNight = false,
+  children,
   style,
   testID = 'screen-header',
 }) => {
   const { t } = useStrings();
-  const color = onNight ? 'onNight' : 'text';
-  return (
+  const row = (
     <View style={[styles.header, style]} testID={testID}>
       {onBack ? (
         <IconButton
           icon="back"
           label={backLabel ?? t('common.back')}
           onPress={onBack}
-          variant={onNight ? 'onNight' : 'plain'}
-          style={styles.back}
+          variant={place ? 'paper' : 'plain'}
           testID={`${testID}-back`}
         />
       ) : null}
       <View style={styles.titles}>
-        <AppText
-          variant={size === 'large' ? 'title' : 'heading'}
-          color={color}
-          numberOfLines={2}
-          accessibilityRole="header"
-        >
+        <AppText variant={size === 'large' ? 'display' : 'heading'} numberOfLines={2} accessibilityRole="header">
           {title}
         </AppText>
         {subtitle ? (
-          <AppText variant="small" color={onNight ? 'onNightMuted' : 'textSecondary'} numberOfLines={2}>
+          <AppText variant="label" numberOfLines={2}>
             {subtitle}
           </AppText>
         ) : null}
       </View>
       {actions ? <View style={styles.actions}>{actions}</View> : null}
     </View>
+  );
+  if (!place) {
+    return (
+      <>
+        {row}
+        {children}
+      </>
+    );
+  }
+  return (
+    <Awning place={place}>
+      {row}
+      {children}
+    </Awning>
   );
 };
 
@@ -90,8 +104,6 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({ title, actionLabel
         onPress={onAction}
         variant="ghost"
         size="compact"
-        icon="chevronRight"
-        iconAfter
         accessibilityLabel={`${actionLabel}: ${title}`}
       />
     ) : null}
@@ -104,19 +116,19 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: GUTTER,
-    paddingVertical: Space.sm,
-    gap: Space.sm,
+    paddingTop: Space.sm,
+    paddingBottom: Space.sm,
+    gap: Space.md,
   },
-  back: { marginLeft: -Space.md },
   titles: { flex: 1 },
-  actions: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, marginRight: -Space.sm },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   section: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: GUTTER,
     marginTop: Space.xxl,
-    marginBottom: Space.sm,
+    marginBottom: Space.xs,
     minHeight: 48,
   },
   sectionTitle: { flex: 1 },

@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#1A1F2C</color>
+    <!-- The awning yellow (Palette.haldi in src/theme/colors.ts) -->
+    <color name="ic_launcher_background">#FFC91F</color>
     <color name="white">#FFFFFF</color>
 </resources>

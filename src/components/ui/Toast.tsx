@@ -1,7 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Duration, Ease, Elevation, GUTTER, Layout, Radius, Space } from '../../theme';
+import { Colors, Duration, Ease, GUTTER, Layout, Radius, Space, Spring } from '../../theme';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
@@ -72,7 +72,9 @@ const ToastView: React.FC<{ toast: ToastState; bottomOffset: number; onDone: (id
   useEffect(() => {
     const d = reduceMotion ? 0 : 1;
     const anim = Animated.sequence([
-      Animated.timing(progress, { toValue: 1, duration: Duration.quick * d, easing: Ease.standard, useNativeDriver: true }),
+      reduceMotion
+        ? Animated.timing(progress, { toValue: 1, duration: 0, useNativeDriver: true })
+        : Animated.spring(progress, { toValue: 1, ...Spring.drop, useNativeDriver: true }),
       Animated.delay(toast.duration),
       Animated.timing(progress, { toValue: 0, duration: Duration.quick * d, easing: Ease.exit, useNativeDriver: true }),
     ]);
@@ -84,15 +86,18 @@ const ToastView: React.FC<{ toast: ToastState; bottomOffset: number; onDone: (id
     return () => anim.stop();
   }, [onDone, progress, reduceMotion, toast]);
 
-  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [16, 0] });
+  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [70, 0] });
+  const opacity = progress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' });
   return (
     <View pointerEvents="none" style={[styles.host, { bottom: bottomOffset + insets.bottom + Space.md }]}>
       <Animated.View
-        style={[styles.toast, { opacity: progress, transform: [{ translateY }] }]}
+        style={[styles.toast, { opacity, transform: [{ translateY }] }]}
         accessibilityLiveRegion="polite"
         testID="toast"
       >
-        <Icon name={toast.icon} size={22} color={Colors.onNight} strokeWidth={2.25} />
+        <View style={styles.icon}>
+          <Icon name={toast.icon} size={20} strokeWidth={2.6} />
+        </View>
         <AppText variant="bodyStrong" color="onNight" style={styles.text}>
           {toast.message}
         </AppText>
@@ -108,13 +113,21 @@ const styles = StyleSheet.create({
   toast: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Space.sm,
-    backgroundColor: Colors.night,
-    borderRadius: Radius.pill,
-    paddingVertical: Space.md,
-    paddingHorizontal: Space.xl,
+    gap: Space.md,
+    backgroundColor: Colors.primary,
+    borderRadius: Radius.md,
+    paddingVertical: Space.sm + 2,
+    paddingLeft: Space.sm + 2,
+    paddingRight: Space.xl,
     maxWidth: 520,
-    ...Elevation.raised,
+  },
+  icon: {
+    width: 36,
+    height: 36,
+    borderRadius: Radius.xs + 2,
+    backgroundColor: Colors.primarySoft,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   text: { flexShrink: 1 },
 });

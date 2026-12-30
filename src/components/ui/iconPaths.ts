@@ -1,5 +1,5 @@
 /**
- * Pinpointer's icon set: 24dp grid, drawn as stroke paths (1.75 stroke,
+ * Pinpointer's icon set: 24dp grid, drawn as stroke paths (2.2 stroke,
  * round ends). One `d` string per icon so they render with a single <Path>.
  * Shapes follow the Lucide style (ISC licence); drawn fresh for this app.
  */
@@ -12,7 +12,8 @@ export const ICON_PATHS = {
   papers: 'M14 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8zM14 3.5V8h4.5M9 12.5h6M9 16.5h6',
   scan: 'M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5M8 12h8',
   corners: 'M4 8.5V6a2 2 0 0 1 2-2h2.5M15.5 4H18a2 2 0 0 1 2 2v2.5M20 15.5V18a2 2 0 0 1-2 2h-2.5M8.5 20H6a2 2 0 0 1-2-2v-2.5',
-  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4',
+  settings:
+    'M10.1 5.8 10.5 3.2h3l.4 2.6 1.1.5 2.1-1.6 2.2 2.2L17.7 9l.5 1.1 2.6.4v3l-2.6.4-.5 1.1 1.6 2.1-2.2 2.2-2.1-1.6-1.1.5-.4 2.6h-3l-.4-2.6-1.1-.5-2.1 1.6-2.2-2.2L6.3 15l-.5-1.1-2.6-.4v-3l2.6-.4L6.3 9 4.7 6.9l2.2-2.2L9 6.3zM9.2 12a2.8 2.8 0 1 0 5.6 0a2.8 2.8 0 1 0-5.6 0',
   star: 'M12 3.5l2.6 5.3 5.9.9-4.25 4.1 1 5.8L12 16.9l-5.25 2.7 1-5.8L3.5 9.7l5.9-.9z',
   share: 'M12 15V3.5M8 7.5l4-4 4 4M5.5 12v7a1.5 1.5 0 0 0 1.5 1.5h10a1.5 1.5 0 0 0 1.5-1.5v-7',
   copy: 'M10 9h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM15 9V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h4',
@@ -53,7 +54,16 @@ export const ICON_PATHS = {
 export type IconName = keyof typeof ICON_PATHS;
 
 /** Icons drawn filled as well as stroked when `filled` is set. */
-export const FILLABLE_ICONS: ReadonlySet<IconName> = new Set<IconName>(['star', 'play', 'stop']);
+export const FILLABLE_ICONS: ReadonlySet<IconName> = new Set<IconName>([
+  'star',
+  'play',
+  'stop',
+  // The open tab's icon is white inside.
+  'home',
+  'photos',
+  'papers',
+  'settings',
+]);
 
 /** Dot-style icons that need a thicker stroke to be visible. */
 export const DOT_ICONS: ReadonlySet<IconName> = new Set<IconName>(['more']);

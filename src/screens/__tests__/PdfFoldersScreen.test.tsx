@@ -9,6 +9,7 @@ import React from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
 import { useNavigation } from '@react-navigation/native';
 import { PdfFoldersScreen } from '../PdfFoldersScreen';
+import { Stroke } from '../../theme';
 import { usePdfPlaces } from '../../hooks/usePdfPlaces';
 import { translate } from '../../i18n/strings';
 
@@ -113,8 +114,8 @@ describe('PdfFoldersScreen', () => {
     const asking = JSON.stringify(screen.getByTestId('folders-add').props.style);
     // While Downloads is off, Allow is the main action and "Add a folder"
     // steps back to the outlined secondary look.
-    expect(asking).toContain('"borderWidth":1.5');
-    expect(looking).not.toContain('"borderWidth":1.5');
+    expect(asking).toContain(`"borderWidth":${Stroke.ink}`);
+    expect(looking).not.toContain(`"borderWidth":${Stroke.ink}`);
   });
 
   it('shows only the privacy line when this phone has no pickers', async () => {

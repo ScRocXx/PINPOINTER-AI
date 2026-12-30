@@ -10,6 +10,7 @@ import { DocumentRecord } from '../database';
 import { matchTermsIn } from '../utils/MatchTerms';
 import { visibleContent } from '../utils/SearchKeys';
 import {
+    StyleSheet,
     View,
     TextInput,
     Keyboard,
@@ -20,7 +21,6 @@ import { usePinpointerShared } from '../hooks/PinpointerContext';
 import { Home } from './pinpointer/Home';
 import { SearchBar } from './pinpointer/SearchBar';
 import { SearchOverlay } from './pinpointer/SearchOverlay';
-import { styles } from './pinpointer/styles';
 
 /**
  * Main Pinpointer screen: universal search over indexed photos and documents.
@@ -174,12 +174,12 @@ export const PinpointerScreen: React.FC = () => {
     );
 
     return (
-        <View style={styles.container}>
-            <View style={styles.flex1}>
+        <View style={styles.fill}>
+            <View style={styles.fill}>
                 {/* ────── HOME (at rest) ────── */}
                 {/* Search covers Home: keep TalkBack off what is underneath. */}
                 <View
-                    style={styles.flex1}
+                    style={styles.fill}
                     importantForAccessibility={isSearching ? 'no-hide-descendants' : 'auto'}
                     accessibilityElementsHidden={isSearching}
                 >
@@ -234,3 +234,7 @@ export const PinpointerScreen: React.FC = () => {
         </View>
     );
 };
+
+const styles = StyleSheet.create({
+    fill: { flex: 1 },
+});

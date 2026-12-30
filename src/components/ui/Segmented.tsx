@@ -1,6 +1,7 @@
-import React from 'react';
-import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { Colors, Elevation, Radius, Space, Touch } from '../../theme';
+import React, { useEffect, useRef, useState } from 'react';
+import { Animated, LayoutChangeEvent, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
+import { Colors, Radius, Spring, Stroke, Touch } from '../../theme';
+import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { AppText } from './AppText';
 import { PressableScale } from './PressableScale';
 
@@ -21,8 +22,8 @@ export interface SegmentedProps<T extends string> {
 }
 
 /**
- * Two or three choices side by side (English | हिन्दी, All | Photos | Papers).
- * The chosen one sits on a white raised pill.
+ * Two or three choices side by side (English | हिन्दी) in an ink outline.
+ * The ink block slides to the chosen one.
  */
 export function Segmented<T extends string>({
   options,
@@ -32,54 +33,69 @@ export function Segmented<T extends string>({
   style,
   testID = 'segmented',
 }: SegmentedProps<T>): React.ReactElement {
+  const reduceMotion = useReducedMotion();
+  const index = Math.max(0, options.findIndex(o => o.value === value));
+  const [width, setWidth] = useState(0);
+  const at = useRef(new Animated.Value(index)).current;
+  const segment = width / options.length;
+
+  useEffect(() => {
+    if (reduceMotion) {
+      at.setValue(index);
+      return;
+    }
+    const anim = Animated.spring(at, { toValue: index, ...Spring.gentle, useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
+  }, [at, index, reduceMotion]);
+
   return (
-    <View
-      style={[styles.track, style]}
-      accessibilityRole="radiogroup"
-      accessibilityLabel={accessibilityLabel}
-      testID={testID}
-    >
-      {options.map(opt => {
-        const selected = opt.value === value;
-        return (
-          <PressableScale
-            key={opt.value}
-            onPress={() => {
-              if (!selected) {
-                onChange(opt.value);
-              }
-            }}
-            accessibilityRole="radio"
-            accessibilityLabel={opt.accessibilityLabel ?? opt.label}
-            accessibilityState={{ selected, checked: selected }}
-            style={[styles.segment, selected ? styles.selected : null]}
-            testID={`${testID}-${opt.value}`}
-          >
-            <AppText variant="labelStrong" color={selected ? 'text' : 'textSecondary'} numberOfLines={1}>
-              {opt.label}
-            </AppText>
-          </PressableScale>
-        );
-      })}
+    <View style={[styles.frame, style]} accessibilityRole="radiogroup" accessibilityLabel={accessibilityLabel} testID={testID}>
+      <View style={styles.track} onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}>
+        {width > 0 ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.thumb, { width: segment, transform: [{ translateX: Animated.multiply(at, segment) }] }]}
+          />
+        ) : null}
+        {options.map(opt => {
+          const selected = opt.value === value;
+          return (
+            <PressableScale
+              key={opt.value}
+              onPress={() => {
+                if (!selected) {
+                  onChange(opt.value);
+                }
+              }}
+              accessibilityRole="radio"
+              accessibilityLabel={opt.accessibilityLabel ?? opt.label}
+              accessibilityState={{ selected, checked: selected }}
+              // Until the width is known, the chosen one paints itself.
+              style={[styles.segment, selected && width === 0 ? styles.selected : null]}
+              testID={`${testID}-${opt.value}`}
+            >
+              <AppText variant="bodyStrong" color={selected ? 'onPrimary' : 'text'} numberOfLines={1}>
+                {opt.label}
+              </AppText>
+            </PressableScale>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  track: {
-    flexDirection: 'row',
-    backgroundColor: Colors.sunken,
-    borderRadius: Radius.pill,
-    padding: Space.xs,
-    gap: Space.xs,
+  frame: {
+    borderRadius: Radius.md,
+    borderWidth: Stroke.ink,
+    borderColor: Colors.outline,
+    backgroundColor: Colors.surface,
+    overflow: 'hidden',
   },
-  segment: {
-    flex: 1,
-    minHeight: Touch.min,
-    borderRadius: Radius.pill,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: Space.lg,
-  },
-  selected: { backgroundColor: Colors.surface, ...Elevation.rest },
+  track: { flexDirection: 'row' },
+  thumb: { position: 'absolute', top: 0, bottom: 0, left: 0, backgroundColor: Colors.primary },
+  segment: { flex: 1, minHeight: Touch.min + 2, alignItems: 'center', justifyContent: 'center' },
+  selected: { backgroundColor: Colors.primary },
 });

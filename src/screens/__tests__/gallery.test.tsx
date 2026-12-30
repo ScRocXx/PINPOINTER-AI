@@ -67,7 +67,8 @@ const page = (edges: ReturnType<typeof edge>[], next?: string) => ({
 
 const PHONE = [
   edge('today', TODAY + MIN),
-  edge('yesterday', addDays(TODAY, -1) + 12 * 60 * MIN),
+  // The start of yesterday: always 24 to 48 hours ago, whatever time the tests run.
+  edge('yesterday', addDays(TODAY, -1)),
   edge('fivedays', addDays(TODAY, -5) + 9 * 60 * MIN),
   edge('old', addDays(TODAY, -40)),
 ];

@@ -16,16 +16,16 @@ export interface SearchBarProps {
   isModelLoading: boolean;
   onStartListening: () => void;
   onStopListening: () => void;
-  /** Keep the beam ring on (search is looking). */
+  /** Search is looking: the pin reads along in the field. */
   active?: boolean;
   inputRef?: React.Ref<TextInput>;
   style?: StyleProp<ViewStyle>;
 }
 
 /**
- * The search field with the beam mic, from the UI kit. While listening the
- * ring stays on and the mic becomes a stop button; the search screen shows
- * the big listening panel underneath.
+ * The search field with the red mic, from the UI kit. While listening the
+ * mic becomes a stop button; the search screen shows the big listening panel
+ * underneath.
  */
 export const SearchBar: React.FC<SearchBarProps> = ({
   isTop,
@@ -74,7 +74,7 @@ export const SearchBar: React.FC<SearchBarProps> = ({
       placeholder={t('search.placeholder')}
       onVoicePress={onVoice ?? (() => {})}
       listening={isRecording}
-      active={active || isRecording || busy ? true : undefined}
+      active={active || isRecording || busy}
       editable={!isRecording}
       autoCorrect={false}
       autoCapitalize="none"

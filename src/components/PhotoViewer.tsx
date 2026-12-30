@@ -20,7 +20,7 @@ import {
 import Clipboard from '@react-native-clipboard/clipboard';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText, HighlightedText, Icon, IconButton, IconName, PressableScale, useToast } from './ui';
-import { Colors, Duration, Ease, Elevation, GUTTER, Radius, Space, Spring, Touch } from '../theme';
+import { Colors, Duration, Ease, GUTTER, Paints, Radius, Space, Spring, Touch } from '../theme';
 import { formatWhen, useStrings } from '../i18n';
 import { useReducedMotion } from '../hooks/useReducedMotion';
 import { usePinnedItems } from '../hooks/usePinnedItems';
@@ -62,8 +62,8 @@ const MASKED = /X{4}/;
  * actions (Share, Copy or Read text, Important, Gallery) and the words
  * Pinpointer read in the photo. Swipe left and right for the next photo.
  *
- * It opens with the photo growing into place and the panel rising after it;
- * Reduce Motion shows it at once.
+ * It opens with the photo springing up into place and the panel rising after
+ * it; Reduce Motion shows it at once.
  */
 export const PhotoViewer: React.FC<PhotoViewerProps> = ({
   items,
@@ -84,6 +84,8 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
 
   const [mounted, setMounted] = useState(visible);
   const [current, setCurrent] = useState(index ?? 0);
+  // The pager's height: each page fills it.
+  const [stageHeight, setStageHeight] = useState(0);
   const progress = useRef(new Animated.Value(0)).current;
   const starScale = useRef(new Animated.Value(1)).current;
 
@@ -105,12 +107,9 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
       }
       return;
     }
-    const anim = Animated.timing(progress, {
-      toValue: visible ? 1 : 0,
-      duration: visible ? Duration.slow : Duration.quick,
-      easing: visible ? Ease.standard : Ease.exit,
-      useNativeDriver: true,
-    });
+    const anim = visible
+      ? Animated.spring(progress, { toValue: 1, ...Spring.gentle, useNativeDriver: true })
+      : Animated.timing(progress, { toValue: 0, duration: Duration.quick, easing: Ease.exit, useNativeDriver: true });
     anim.start(({ finished }) => {
       if (finished && !visible) {
         setMounted(false);
@@ -172,8 +171,8 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
   const togglePinned = useCallback(async () => {
     if (!uri) return;
     if (!reduceMotion) {
-      starScale.setValue(0.7);
-      Animated.spring(starScale, { toValue: 1, ...Spring.press, useNativeDriver: true }).start();
+      starScale.setValue(0.6);
+      Animated.spring(starScale, { toValue: 1, ...Spring.pop, useNativeDriver: true }).start();
     }
     const now = await toggle({ uri, kind: 'IMAGE', title: record?.title ?? undefined });
     toast.show(t(now ? 'viewer.markedImportant' : 'viewer.removedImportant'), { icon: 'star' });
@@ -181,7 +180,7 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
 
   const renderPage = useCallback(
     ({ item: page }: ListRenderItemInfo<ViewerItem>) => (
-      <View style={[styles.page, { width }]}>
+      <View style={[styles.page, { width }, stageHeight > 0 ? { height: stageHeight } : null]}>
         <Image
           source={{ uri: page.uri }}
           resizeMode="contain"
@@ -194,7 +193,7 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
         />
       </View>
     ),
-    [t, testID, width],
+    [stageHeight, t, testID, width],
   );
 
   if (!mounted || !item) {
@@ -204,14 +203,15 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
   const when = item.takenAt ? formatWhen(t, ago, item.takenAt) : undefined;
   const position = items.length > 1 ? t('viewer.position', { i: current + 1, n: items.length }) : undefined;
   const subtitle = [when, position].filter(Boolean).join(' · ');
-  const photoScale = progress.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] });
-  const panelY = progress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [80, 60, 0] });
+  const photoScale = progress.interpolate({ inputRange: [0, 1], outputRange: [0.8, 1] });
+  const panelY = progress.interpolate({ inputRange: [0, 0.4, 1], outputRange: [160, 110, 0] });
+  const stageOpacity = progress.interpolate({ inputRange: [0, 0.5, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' });
 
   return (
     <Modal visible transparent statusBarTranslucent animationType="none" onRequestClose={onClose} testID={testID}>
       {/* Only while open: the tab's own Screen sets it back on close. */}
       {visible ? <StatusBar barStyle="light-content" backgroundColor="transparent" translucent /> : null}
-      <Animated.View style={[styles.stage, { opacity: progress }]}>
+      <Animated.View style={[styles.stage, { opacity: stageOpacity }]}>
         <View style={[styles.header, { paddingTop: insets.top + Space.sm }]}>
           <IconButton icon="close" label={t('common.close')} variant="onNight" onPress={onClose} testID={`${testID}-close`} />
           <View style={styles.headerText}>
@@ -227,7 +227,10 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
           <View style={styles.headerSpacer} />
         </View>
 
-        <Animated.View style={[styles.photoArea, { transform: [{ scale: photoScale }] }]}>
+        <Animated.View
+          style={[styles.photoArea, { transform: [{ scale: photoScale }] }]}
+          onLayout={e => setStageHeight(Math.round(e.nativeEvent.layout.height))}
+        >
           <FlatList
             data={items as ViewerItem[]}
             renderItem={renderPage}
@@ -247,7 +250,7 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
         </Animated.View>
 
         <Animated.View
-          style={[styles.panel, { paddingBottom: Space.lg + insets.bottom, transform: [{ translateY: panelY }] }]}
+          style={[styles.panel, { paddingBottom: Space.lg + insets.bottom + UNDER, transform: [{ translateY: panelY }] }]}
           testID={`${testID}-panel`}
         >
           <View style={styles.handle} />
@@ -300,7 +303,7 @@ export const PhotoViewer: React.FC<PhotoViewerProps> = ({
                 </ScrollView>
                 {MASKED.test(text) ? (
                   <View style={styles.note}>
-                    <Icon name="lock" size={18} color={Colors.textMuted} strokeWidth={2} />
+                    <Icon name="lock" size={20} color={Colors.textMuted} />
                     <AppText variant="small" color="textMuted">
                       {t('viewer.hiddenNumbers')}
                     </AppText>
@@ -329,7 +332,10 @@ interface RoundActionProps {
   testID?: string;
 }
 
-/** A 56dp round button with its word under it, as on the spec's viewer. */
+/** Extra panel below the screen edge, so the spring's overshoot never shows a gap. */
+const UNDER = 40;
+
+/** A big round button with its word under it. The star turns yellow when it's on. */
 const RoundAction: React.FC<RoundActionProps> = ({ icon, label, hint, selected, onPress, testID }) => (
   <PressableScale
     onPress={onPress}
@@ -344,14 +350,12 @@ const RoundAction: React.FC<RoundActionProps> = ({ icon, label, hint, selected, 
     <View style={[styles.actionCircle, selected ? styles.actionCircleOn : null]}>
       <Icon
         name={icon}
-        size={24}
-        color={selected ? Colors.important : Colors.text}
-        strokeWidth={selected ? 1.6 : 1.9}
+        size={28}
         filled={selected}
-        fillColor={Colors.importantStar}
+        fillColor={icon === 'star' ? Colors.surface : undefined}
       />
     </View>
-    <AppText variant={selected ? 'labelStrong' : 'label'} color={selected ? 'importantInk' : 'text'} numberOfLines={1}>
+    <AppText variant={selected ? 'labelStrong' : 'label'} numberOfLines={1}>
       {label}
     </AppText>
   </PressableScale>
@@ -376,16 +380,16 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: Radius.lg,
     borderTopRightRadius: Radius.lg,
     paddingHorizontal: GUTTER,
-    paddingTop: Space.sm,
+    paddingTop: Space.md,
+    marginBottom: -40,
     gap: Space.lg,
-    ...Elevation.raised,
   },
   handle: {
     alignSelf: 'center',
-    width: 40,
+    width: 44,
     height: 5,
     borderRadius: 3,
-    backgroundColor: Colors.lineStrong,
+    backgroundColor: Colors.text,
   },
   actions: { flexDirection: 'row', justifyContent: 'space-around', gap: Space.sm },
   actionSlot: { flex: 1 },
@@ -398,9 +402,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  actionCircleOn: { backgroundColor: Colors.importantSoft },
+  actionCircleOn: { backgroundColor: Paints.haldi.bg },
   textBlock: { gap: Space.sm },
-  textBox: { maxHeight: 168, backgroundColor: Colors.canvas, borderRadius: Radius.sm },
+  textBox: { maxHeight: 168, backgroundColor: Colors.sunken, borderRadius: Radius.sm },
   textBoxContent: { paddingHorizontal: Space.lg, paddingVertical: Space.md },
   note: { flexDirection: 'row', alignItems: 'center', gap: Space.xs + 2 },
 });

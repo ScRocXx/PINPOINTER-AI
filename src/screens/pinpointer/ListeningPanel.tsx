@@ -1,8 +1,8 @@
 import React, { useEffect, useRef } from 'react';
 import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
-import { AppText, BeamGradient, Icon, LockOnCorners, PressableScale } from '../../components/ui';
+import { AppText, Icon, Pin, PressableScale } from '../../components/ui';
 import { useStrings } from '../../i18n';
-import { Colors, Elevation, GUTTER, Radius, Space } from '../../theme';
+import { Colors, GUTTER, Paints, Radius, Space, Spring, Stroke } from '../../theme';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { subscribeMicLevel } from '../../utils/MicLevel';
 
@@ -15,12 +15,13 @@ export interface ListeningPanelProps {
   testID?: string;
 }
 
-const ORB = 104;
-/** How far each ring grows at full voice. Quiet rooms barely move them. */
+const STAGE = 268;
+const DISC = 168;
+/** Paint rings round the pin, outermost first, and how far each grows at full voice. */
 const RINGS = [
-  { reach: 0.45, opacity: 0.22 },
-  { reach: 0.85, opacity: 0.13 },
-  { reach: 1.3, opacity: 0.07 },
+  { size: 232, color: Paints.gulabi.bg, reach: 0.42 },
+  { size: 200, color: Paints.santra.bg, reach: 0.26 },
+  { size: DISC, color: Paints.haldi.bg, reach: 0.1 },
 ];
 
 /**
@@ -48,15 +49,27 @@ const useMicLevel = (active: boolean, reduceMotion: boolean): Animated.Value => 
 };
 
 /**
- * Voice search, clearly: a big beam mic whose rings grow with the person's
- * voice (the real level from the microphone), "Listening… tap to stop",
- * and a note that it stops by itself. Then "Understanding…" with the
- * corners searching while the words are worked out.
+ * Voice search, clearly: the pin leans in to listen, its pupil and the paint
+ * rings growing with the person's voice (the real level from the
+ * microphone). One tap anywhere on it, or the big Stop, ends it; it also
+ * stops by itself. Then the pin reads while the words are worked out.
  */
 export const ListeningPanel: React.FC<ListeningPanelProps> = ({ listening, understanding, onStop, testID = 'listening-panel' }) => {
   const { t } = useStrings();
   const reduceMotion = useReducedMotion();
   const level = useMicLevel(listening, reduceMotion);
+
+  // The rings burst open when the mic turns on, and fold away after.
+  const open = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      open.setValue(listening ? 1 : 0);
+      return;
+    }
+    const anim = Animated.spring(open, { toValue: listening ? 1 : 0, ...Spring.pop, useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
+  }, [listening, open, reduceMotion]);
 
   useEffect(() => {
     if (listening) AccessibilityInfo.announceForAccessibility(t('search.listening'));
@@ -78,29 +91,31 @@ export const ListeningPanel: React.FC<ListeningPanelProps> = ({ listening, under
         style={styles.stage}
         testID={`${testID}-stop`}
       >
-        {RINGS.map((ring, i) => (
-          <Animated.View
-            key={i}
-            pointerEvents="none"
-            testID={`${testID}-ring`}
-            style={[
-              styles.ring,
-              {
-                opacity: ring.opacity,
-                transform: [{ scale: level.interpolate({ inputRange: [0, 1], outputRange: [1, 1 + ring.reach] }) }],
-              },
-            ]}
-          >
-            <BeamGradient style={StyleSheet.absoluteFill} />
-          </Animated.View>
-        ))}
-        <View style={styles.orb}>
-          <BeamGradient style={StyleSheet.absoluteFill} />
-          <Icon name={listening ? 'stop' : 'mic'} size={40} color={Colors.onPrimary} filled={listening} strokeWidth={2} />
-        </View>
-        {understanding ? (
-          <View pointerEvents="none" style={styles.corners}>
-            <LockOnCorners searching inset={8} size={22} />
+        {RINGS.map((ring, i) => {
+          const last = i === RINGS.length - 1;
+          return (
+            <Animated.View
+              key={ring.size}
+              pointerEvents="none"
+              testID={`${testID}-ring`}
+              style={[
+                styles.ring,
+                { width: ring.size, height: ring.size, borderRadius: ring.size / 2, backgroundColor: ring.color },
+                {
+                  transform: [
+                    // Folded, they hide behind the yellow disc.
+                    { scale: open.interpolate({ inputRange: [0, 1], outputRange: [last ? 1 : (DISC - 8) / ring.size, 1] }) },
+                    { scale: level.interpolate({ inputRange: [0, 1], outputRange: [1, 1 + ring.reach] }) },
+                  ],
+                },
+              ]}
+            />
+          );
+        })}
+        <Pin size={132} mood={listening ? 'listening' : 'thinking'} level={listening ? level : undefined} />
+        {listening ? (
+          <View style={styles.stop} pointerEvents="none">
+            <Icon name="stop" size={30} color={Colors.onFind} filled strokeWidth={2} />
           </View>
         ) : null}
       </PressableScale>
@@ -130,27 +145,23 @@ const styles = StyleSheet.create({
     gap: Space.sm,
   },
   stage: {
-    width: ORB * 2.4,
-    height: ORB * 2.4,
+    width: STAGE,
+    height: STAGE,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Space.lg,
+    marginBottom: Space.xl,
   },
-  ring: {
+  ring: { position: 'absolute' },
+  stop: {
     position: 'absolute',
-    width: ORB,
-    height: ORB,
+    bottom: Space.sm,
+    width: 64,
+    height: 64,
     borderRadius: Radius.pill,
-    overflow: 'hidden',
-  },
-  orb: {
-    width: ORB,
-    height: ORB,
-    borderRadius: Radius.pill,
-    overflow: 'hidden',
+    backgroundColor: Colors.primary,
+    borderWidth: Stroke.ink + 1.5,
+    borderColor: Colors.surface,
     alignItems: 'center',
     justifyContent: 'center',
-    ...Elevation.glow,
   },
-  corners: { position: 'absolute', width: ORB, height: ORB },
 });

@@ -1,22 +1,15 @@
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import {
-  AppText,
-  HighlightedText,
-  Icon,
-  PressableScale,
-  Reveal,
-  Tag,
-  Thumbnail,
-} from '../../components/ui';
+import { AppText, HighlightedText, Icon, Pin, PressableScale, Reveal, Tag, Thumbnail } from '../../components/ui';
+import { PaperTile } from '../../components/art';
 import { DocumentRecord } from '../../database';
 import { useStrings } from '../../i18n';
-import { Colors, Elevation, Radius, Space, Stagger, Tints, staggerDelay, Duration } from '../../theme';
+import { Colors, Duration, Radius, Space, Stagger, staggerDelay } from '../../theme';
 import { describeResult } from './resultInfo';
 import { MatchedSnippet } from './MatchedSnippet';
 
-/** Size of the photo or paper tile at the start of a row. */
-export const RESULT_TILE = 76;
+/** Size of the photo or paper at the start of a row. */
+export const RESULT_TILE = 104;
 
 export interface ResultItemProps {
   item: DocumentRecord;
@@ -31,9 +24,10 @@ export interface ResultItemProps {
 }
 
 /**
- * One search result: a big row that says Photo or Paper, shows the words
- * that matched (marked in cyan, the first one locked on with the corners),
- * and opens the photo or the PDF.
+ * One search result: a big picture, what it is (Photo or Paper) and the
+ * words that matched, highlighted, with the red pen round the first one. The
+ * best match is shown large, and the pin lands on it: found it. A tap opens
+ * the photo or the PDF.
  */
 export const ResultItem: React.FC<ResultItemProps> = React.memo(
   ({ item, query, index, pinned = false, onPress, testID = 'result-item' }) => {
@@ -42,7 +36,6 @@ export const ResultItem: React.FC<ResultItemProps> = React.memo(
 
     const kindWord = t(info.isPhoto ? 'search.photo' : 'search.paper');
     const paperWord = info.kind?.label ? t(info.kind.label) : null;
-    const tint = info.kind ? Tints[info.kind.tint] : null;
 
     let mainText = info.snippet;
     if (info.isPhoto && info.isLabels && info.snippet) mainText = t('search.shows', { what: info.snippet });
@@ -62,8 +55,13 @@ export const ResultItem: React.FC<ResultItemProps> = React.memo(
     // Rise in by the place the row first appeared at: a re-rank or a filter
     // that moves it later doesn't replay the entrance.
     const [enteredAt] = useState(index);
-    // The corners lock on just after the row has risen into place.
-    const lockDelay = enteredAt < Stagger.max ? staggerDelay(enteredAt) + Duration.base - 40 : 0;
+    const risen = enteredAt < Stagger.max ? staggerDelay(enteredAt) + Duration.base : 0;
+    const best = enteredAt === 0;
+    // The best photo is shown wide; everything else is a row.
+    const wide = best && info.isPhoto;
+    // The pen follows the pin's landing. It draws on the first few only: a
+    // line can't use the native driver.
+    const penDelay = best ? risen + 420 : risen + 120;
 
     return (
       <Reveal index={enteredAt}>
@@ -73,25 +71,29 @@ export const ResultItem: React.FC<ResultItemProps> = React.memo(
           accessibilityRole="button"
           accessibilityLabel={spoken}
           accessibilityHint={t(info.isPhoto ? 'search.openPhoto' : 'search.openPaper')}
-          style={styles.row}
+          style={wide ? styles.wide : styles.row}
           testID={testID}
         >
-          {info.isPhoto ? (
-            <Thumbnail uri={item.filePath} size={RESULT_TILE} radius={Radius.sm} testID={`${testID}-thumb`} />
-          ) : (
-            <View style={[styles.tile, { backgroundColor: tint?.bg ?? Colors.sunken }]} testID={`${testID}-tile`}>
-              <Icon name={info.kind?.icon ?? 'papers'} size={32} color={tint?.ink ?? Colors.text} strokeWidth={1.9} />
-            </View>
-          )}
+          <View>
+            {wide ? (
+              <Thumbnail uri={item.filePath} size={360} fill aspectRatio={1.62} radius={Radius.sm} testID={`${testID}-thumb`} />
+            ) : info.isPhoto ? (
+              <Thumbnail uri={item.filePath} size={RESULT_TILE} radius={Radius.sm} testID={`${testID}-thumb`} />
+            ) : (
+              <PaperTile kind={info.kind?.tint ?? 'other'} size={RESULT_TILE} testID={`${testID}-tile`} />
+            )}
+            {best ? <Pin size={wide ? 72 : 54} mood="found" delay={risen} style={wide ? styles.pinWide : styles.pinRow} /> : null}
+          </View>
 
-          <View style={styles.body}>
+          <View style={[styles.body, wide ? null : styles.bodyRow]}>
             <View style={styles.meta}>
-              <Tag label={kindWord} icon={info.isPhoto ? 'photos' : 'papers'} tone="neutral" />
+              <Icon name={info.isPhoto ? 'photos' : 'papers'} size={20} />
+              <AppText variant="labelStrong">{kindWord}</AppText>
               {paperWord ? <Tag label={paperWord} tone={info.kind?.tint ?? 'neutral'} /> : null}
-              {info.isPhoto && !info.wordsMatch ? <Tag label={t('search.looksLike')} tone="bank" /> : null}
+              {info.isPhoto && !info.wordsMatch ? <Tag label={t('search.looksLike')} tone="neutral" /> : null}
               {pinned ? (
                 <View style={styles.star} testID={`${testID}-important`}>
-                  <Icon name="star" size={20} filled color={Colors.important} fillColor={Colors.importantStar} strokeWidth={1.6} />
+                  <Icon name="star" size={24} filled fillColor={Colors.star} strokeWidth={2} />
                 </View>
               ) : null}
             </View>
@@ -113,8 +115,8 @@ export const ResultItem: React.FC<ResultItemProps> = React.memo(
                 variant={info.isPhoto ? 'body' : 'small'}
                 color={info.isPhoto ? Colors.text : Colors.textSecondary}
                 numberOfLines={info.isPhoto ? 3 : 2}
-                lockOn={!info.isLabels}
-                delay={lockDelay}
+                circle={!info.isLabels && enteredAt < PEN_ROWS}
+                delay={penDelay}
                 testID={`${testID}-snippet`}
               />
             ) : info.isPhoto ? (
@@ -136,26 +138,17 @@ export const ResultItem: React.FC<ResultItemProps> = React.memo(
 );
 ResultItem.displayName = 'ResultItem';
 
+/** How many rows get the pen. */
+const PEN_ROWS = 3;
+
 const styles = StyleSheet.create({
-  row: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Space.md + 2,
-    padding: Space.md + 2,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.line,
-    ...Elevation.rest,
-  },
-  tile: {
-    width: RESULT_TILE,
-    height: RESULT_TILE,
-    borderRadius: Radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  body: { flex: 1, minWidth: 0, gap: Space.xs },
-  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.xs + 2 },
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.lg },
+  wide: { gap: Space.md },
+  body: { gap: Space.xs },
+  bodyRow: { flex: 1, minWidth: 0 },
+  // The pin stands in the corner of what it found.
+  pinWide: { position: 'absolute', right: Space.lg, bottom: Space.md },
+  pinRow: { position: 'absolute', right: -Space.md, bottom: -Space.sm },
+  meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.xs + 2, minHeight: 28 },
   star: { marginLeft: 'auto' },
 });

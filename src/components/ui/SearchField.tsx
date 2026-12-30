@@ -1,14 +1,11 @@
-import React, { forwardRef, useState } from 'react';
+import React, { forwardRef } from 'react';
 import { StyleProp, StyleSheet, TextInput, TextInputProps, View, ViewStyle } from 'react-native';
-
-type FocusHandler = NonNullable<TextInputProps['onFocus']>;
-type BlurHandler = NonNullable<TextInputProps['onBlur']>;
-import { Colors, Elevation, Layout, MAX_FONT_SCALE, Radius, Space, Type } from '../../theme';
+import { Colors, Layout, MAX_FONT_SCALE, Radius, Space, Stroke, Type } from '../../theme';
 import { useStrings } from '../../i18n';
 import { AppText } from './AppText';
-import { BeamRing } from './Beam';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
+import { Pin } from './Pin';
 import { PressableScale } from './PressableScale';
 
 export interface SearchFieldProps
@@ -19,10 +16,10 @@ export interface SearchFieldProps
   /** Called when the clear (×) button is tapped. Defaults to `onChangeText('')`. */
   onClear?: () => void;
   clearLabel?: string;
-  /** Show the beam mic button. */
+  /** Show the red mic button. */
   onVoicePress?: () => void;
   voiceLabel?: string;
-  /** The mic is listening: the ring stays on and the mic shows "stop". */
+  /** The mic is listening: it shows "stop". */
   listening?: boolean;
   stopVoiceLabel?: string;
   /**
@@ -30,15 +27,16 @@ export interface SearchFieldProps
    * on the search screen; this keeps Home calm and the keyboard closed.
    */
   onPressFake?: () => void;
-  /** Force the beam ring on (e.g. while results load). Defaults to focus. */
+  /** Pinpointer is looking: the magnifier becomes the pin, reading along. */
   active?: boolean;
   containerStyle?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
 /**
- * The search field: white, 60dp, with the beam ring when it's in use and a
- * beam mic. The ring "locks on" when the field gets focus.
+ * The search field: white, 66dp, in a thick ink outline, with a big red mic.
+ * Nothing on the page is easier to see. While Pinpointer looks, the pin
+ * takes the magnifier's place.
  */
 export const SearchField = forwardRef<TextInput, SearchFieldProps>(
   (
@@ -53,27 +51,28 @@ export const SearchField = forwardRef<TextInput, SearchFieldProps>(
       listening = false,
       stopVoiceLabel,
       onPressFake,
-      active,
+      active = false,
       containerStyle,
       testID = 'search-field',
-      onFocus,
-      onBlur,
       ...inputProps
     },
     ref,
   ) => {
     const { t } = useStrings();
-    const [focused, setFocused] = useState(false);
-    const ringOn = active ?? (focused || listening);
 
+    const lead = active ? (
+      <Pin size={34} mood={listening ? 'listening' : 'thinking'} testID={`${testID}-looking`} />
+    ) : (
+      <Icon name="search" size={26} strokeWidth={2.5} />
+    );
     const mic = onVoicePress ? (
       <IconButton
         icon={listening ? 'stop' : 'mic'}
         filled={listening}
         label={listening ? stopVoiceLabel ?? t('search.stopVoice') : voiceLabel ?? t('search.voice')}
-        variant="beam"
-        size={44}
-        iconSize={22}
+        variant="find"
+        size={50}
+        iconSize={27}
         onPress={onVoicePress}
         testID={`${testID}-voice`}
       />
@@ -81,70 +80,55 @@ export const SearchField = forwardRef<TextInput, SearchFieldProps>(
 
     if (onPressFake) {
       return (
-        <BeamRing active={!!active} radius={Radius.sm} style={containerStyle} testID={testID}>
-          <View style={styles.field}>
-            <PressableScale
-              onPress={onPressFake}
-              accessibilityRole="search"
-              accessibilityLabel={placeholder}
-              style={styles.fakeTap}
-              testID={`${testID}-open`}
-            >
-              <Icon name="search" size={24} color={Colors.textSecondary} strokeWidth={2} />
-              <AppText variant="body" color="textMuted" numberOfLines={1} style={styles.flex}>
-                {placeholder}
-              </AppText>
-            </PressableScale>
-            {mic}
-          </View>
-        </BeamRing>
+        <View style={[styles.field, containerStyle]} testID={testID}>
+          <PressableScale
+            onPress={onPressFake}
+            accessibilityRole="search"
+            accessibilityLabel={placeholder}
+            style={styles.fakeTap}
+            testID={`${testID}-open`}
+          >
+            {lead}
+            <AppText variant="body" color="textMuted" numberOfLines={1} style={styles.flex}>
+              {placeholder}
+            </AppText>
+          </PressableScale>
+          {mic}
+        </View>
       );
     }
 
-    const handleFocus: FocusHandler = e => {
-      setFocused(true);
-      onFocus?.(e);
-    };
-    const handleBlur: BlurHandler = e => {
-      setFocused(false);
-      onBlur?.(e);
-    };
-
     return (
-      <BeamRing active={ringOn} radius={Radius.sm} style={containerStyle} testID={testID}>
-        <View style={styles.field}>
-          <Icon name="search" size={24} color={ringOn ? Colors.primary : Colors.textSecondary} strokeWidth={2} />
-          <TextInput
-            ref={ref}
-            value={value}
-            onChangeText={onChangeText}
-            placeholder={placeholder}
-            placeholderTextColor={Colors.textMuted}
-            selectionColor={Colors.primary}
-            cursorColor={Colors.primary}
-            returnKeyType="search"
-            maxFontSizeMultiplier={MAX_FONT_SCALE}
-            accessibilityLabel={placeholder}
-            onFocus={handleFocus}
-            onBlur={handleBlur}
-            style={styles.input}
-            testID={`${testID}-input`}
-            {...inputProps}
+      <View style={[styles.field, containerStyle]} testID={testID}>
+        {lead}
+        <TextInput
+          ref={ref}
+          value={value}
+          onChangeText={onChangeText}
+          placeholder={placeholder}
+          placeholderTextColor={Colors.textMuted}
+          selectionColor={Colors.marker}
+          cursorColor={Colors.find}
+          returnKeyType="search"
+          maxFontSizeMultiplier={MAX_FONT_SCALE}
+          accessibilityLabel={placeholder}
+          style={styles.input}
+          testID={`${testID}-input`}
+          {...inputProps}
+        />
+        {value.length > 0 ? (
+          <IconButton
+            icon="close"
+            label={clearLabel ?? t('search.clear')}
+            size={38}
+            iconSize={20}
+            variant="tonal"
+            onPress={onClear ?? (() => onChangeText?.(''))}
+            testID={`${testID}-clear`}
           />
-          {value.length > 0 ? (
-            <IconButton
-              icon="close"
-              label={clearLabel ?? t('search.clear')}
-              size={36}
-              iconSize={20}
-              variant="tonal"
-              onPress={onClear ?? (() => onChangeText?.(''))}
-              testID={`${testID}-clear`}
-            />
-          ) : null}
-          {mic}
-        </View>
-      </BeamRing>
+        ) : null}
+        {mic}
+      </View>
     );
   },
 );
@@ -153,23 +137,22 @@ SearchField.displayName = 'SearchField';
 const styles = StyleSheet.create({
   field: {
     minHeight: Layout.searchFieldHeight,
-    borderRadius: Radius.sm,
+    borderRadius: Radius.md + 4,
     backgroundColor: Colors.surface,
-    borderWidth: 1,
-    borderColor: Colors.line,
+    borderWidth: Stroke.ink,
+    borderColor: Colors.outline,
     flexDirection: 'row',
     alignItems: 'center',
-    paddingLeft: Space.lg,
-    paddingRight: Space.sm,
-    gap: Space.sm,
-    ...Elevation.raised,
+    paddingLeft: Space.md + 2,
+    paddingRight: Space.xs + 2,
+    gap: Space.sm + 2,
   },
   fakeTap: {
     flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: Space.sm,
-    minHeight: Layout.searchFieldHeight,
+    gap: Space.sm + 2,
+    minHeight: Layout.searchFieldHeight - 2 * Stroke.ink,
   },
   flex: { flex: 1 },
   input: {

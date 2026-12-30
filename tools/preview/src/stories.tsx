@@ -8,13 +8,14 @@ import {
   AppText,
   Button,
   Card,
+  Awning,
   Chip,
-  CollectionCard,
   EmptyState,
   HighlightedText,
   IconButton,
   ListRow,
-  LockOnCorners,
+  PenRing,
+  Pin,
   PinMark,
   ProgressCard,
   ProgressRing,
@@ -28,7 +29,10 @@ import {
   Thumbnail,
 } from '../../../src/components/ui';
 import { useStrings } from '../../../src/i18n';
-import { Colors, GUTTER, Space } from '../../../src/theme';
+import { Colors, GUTTER, Layout, Space } from '../../../src/theme';
+import { HomeView, HomeViewProps } from '../../../src/screens/pinpointer/HomeView';
+import { PhotoViewer } from '../../../src/components/PhotoViewer';
+import { PaperTile } from '../../../src/components/art';
 import { SettingsView } from '../../../src/screens/SettingsView';
 import { WelcomeStep } from '../../../src/screens/firstRun/WelcomeStep';
 import { PhotosStep } from '../../../src/screens/firstRun/PhotosStep';
@@ -43,7 +47,7 @@ import { DocumentVaultScreen } from '../../../src/screens/DocumentVaultScreen';
 import { PdfFoldersScreen } from '../../../src/screens/PdfFoldersScreen';
 import { SmartClipboardScreen } from '../../../src/screens/SmartClipboardScreen';
 import { setPreviewRouteParams } from './shims/Navigation';
-import { fakePhoto } from './shims/sample';
+import { fakePhoto, scene } from './shims/sample';
 import type { DocumentRecord } from '../../../src/database/types';
 import { ResultItem } from '../../../src/screens/pinpointer/ResultItem';
 import { RecentSearches } from '../../../src/screens/pinpointer/RecentSearches';
@@ -52,10 +56,10 @@ import { NothingFound } from '../../../src/screens/pinpointer/NothingFound';
 import { alsoSearchedAs } from '../../../src/utils/MatchTerms';
 
 const TABS = (t: ReturnType<typeof useStrings>['t']) => [
-  { key: 'home', label: t('tab.home'), icon: 'home' as const },
-  { key: 'photos', label: t('tab.photos'), icon: 'photos' as const },
-  { key: 'papers', label: t('tab.papers'), icon: 'papers' as const },
-  { key: 'settings', label: t('tab.settings'), icon: 'settings' as const },
+  { key: 'home', label: t('tab.home'), icon: 'home' as const, place: 'home' as const },
+  { key: 'photos', label: t('tab.photos'), icon: 'photos' as const, place: 'photos' as const },
+  { key: 'papers', label: t('tab.papers'), icon: 'papers' as const, place: 'papers' as const },
+  { key: 'settings', label: t('tab.settings'), icon: 'settings' as const, place: 'settings' as const },
 ];
 
 /** A tab screen with the real tab bar under it. */
@@ -88,16 +92,13 @@ const Kit: React.FC = () => {
         <View style={styles.gutter}>
           <SearchField placeholder={t('search.placeholder')} onPressFake={() => {}} onVoicePress={() => {}} />
         </View>
-        <SectionHeader title={t('home.findQuickly')} actionLabel={t('common.seeAll')} onAction={() => {}} />
-        <View style={[styles.gutter, styles.grid]}>
-          <CollectionCard label={t('collection.id')} icon="idCard" tint="id" countLabel={t('collection.count', { n: 4 })} onPress={() => {}} />
-          <CollectionCard label={t('collection.bills')} icon="bill" tint="bill" countLabel={t('collection.count', { n: 23 })} onPress={() => {}} />
-          <CollectionCard label={t('collection.medicine')} icon="medicine" tint="medicine" countLabel={t('collection.count', { n: 9 })} onPress={() => {}} />
-        </View>
-        <View style={[styles.gutter, styles.grid]}>
-          <CollectionCard label={t('collection.bank')} icon="bank" tint="bank" countLabel={t('collection.count', { n: 6 })} onPress={() => {}} />
-          <CollectionCard label={t('collection.screenshots')} icon="screenshot" tint="screenshot" countLabel={t('collection.count', { n: 1240 })} onPress={() => {}} />
-          <CollectionCard label={t('collection.family')} icon="family" tint="family" countLabel={t('collection.count', { n: 312 })} onPress={() => {}} />
+        <SectionHeader title="The pin" />
+        <View style={[styles.gutter, styles.row, styles.pins]}>
+          <Pin size={84} mood="idle" playful shadow />
+          <Pin size={84} mood="listening" shadow />
+          <Pin size={84} mood="thinking" shadow />
+          <Pin size={84} mood="found" shadow />
+          <Pin size={84} mood="puzzled" shadow />
         </View>
 
         <SectionHeader title="Progress" />
@@ -127,7 +128,7 @@ const Kit: React.FC = () => {
 
         <SectionHeader title="Buttons" />
         <View style={[styles.gutter, styles.stack]}>
-          <Button label={t('onboarding.startSearching')} variant="beam" icon="search" block />
+          <Button label={t('onboarding.startSearching')} variant="find" icon="search" block />
           <Button label={t('onboarding.allowPhotos')} icon="photos" block />
           <Row>
             <Button label={t('progress.checkAgain')} variant="secondary" size="compact" icon="refresh" />
@@ -135,8 +136,9 @@ const Kit: React.FC = () => {
             <Button label={t('common.remove')} variant="danger" size="compact" icon="trash" />
           </Row>
           <Row>
-            <IconButton icon="mic" label="mic" variant="beam" />
-            <IconButton icon="star" label="star" variant="tonal" filled fillColor={Colors.importantStar} iconColor={Colors.important} />
+            <IconButton icon="mic" label="mic" variant="find" />
+            <IconButton icon="star" label="star" variant="tonal" filled fillColor={Colors.star} />
+            <IconButton icon="back" label="back" variant="paper" />
             <IconButton icon="share" label="share" variant="tonal" />
             <IconButton icon="more" label="more" variant="plain" />
             <IconButton icon="close" label="close" variant="primary" />
@@ -175,11 +177,11 @@ const Kit: React.FC = () => {
           <ListRow
             title="Electricity bill, March"
             subtitle="Bill · 2 pages"
-            leading={<Thumbnail size={56} fallbackIcon="papers" />}
+            leading={<PaperTile kind="bill" size={56} />}
             onPress={() => {}}
           />
           <ListRow title={t('settings.language')} subtitle="English" icon="language" onPress={() => {}} />
-          <ListRow title={t('settings.privacy')} subtitle={t('settings.privacyBody')} icon="shield" iconTint={{ bg: Colors.foundSoft, ink: Colors.found }} last />
+          <ListRow title={t('settings.privacy')} subtitle={t('settings.privacyBody')} icon="shield" last />
         </Card>
         <Card style={[styles.gutter, styles.topGap]}>
           <AppText variant="label" color="textMuted">{t('viewer.textInPhoto')}</AppText>
@@ -191,7 +193,7 @@ const Kit: React.FC = () => {
         </Card>
         <View style={[styles.gutter, styles.lockDemo]}>
           <View style={styles.lockTarget}>
-            <LockOnCorners />
+            <PenRing insetX={14} delay={900} />
             <AppText variant="bodyStrong">आधार / Aadhaar</AppText>
           </View>
         </View>
@@ -228,7 +230,7 @@ const fakeDocs = (canAskAll = true): DocumentAccessApi => ({
 
 /** First-run steps fill the phone, like FirstRunScreen. */
 const Step: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <Screen padBottom>{children}</Screen>
+  <Screen padTop={false} padBottom>{children}</Screen>
 );
 
 const READY: Omit<ReadyViewProps, 'dots'> = {
@@ -333,8 +335,8 @@ const readyOff = () => (
 
 const tabBanner = () => (
   <WithTabs active="photos">
-    <Screen>
-      <ScreenHeader title="Photos" />
+    <Screen padTop={false}>
+      <ScreenHeader place="photos" title="Photos" />
       <View style={styles.fill} />
       <PhotoAccessBannerView style={styles.tabBanner} onAllow={noop} onKeep={noop} />
     </Screen>
@@ -356,6 +358,14 @@ const Scan: React.FC<{ photo?: string }> = ({ photo }) => {
 const SEARCH_NOW = Date.now();
 const SEARCH_RESULTS: DocumentRecord[] = [
   {
+    id: 2,
+    type: 'IMAGE',
+    content: 'बिजली बिल भुगतान रसीद राशि 1240 रुपये',
+    filePath: scene('bill'),
+    detection_type: 'TEXT',
+    timestamp: SEARCH_NOW - 86400000,
+  },
+  {
     id: 1,
     type: 'DOCUMENT',
     title: 'Electricity bill October',
@@ -365,18 +375,10 @@ const SEARCH_RESULTS: DocumentRecord[] = [
     timestamp: SEARCH_NOW - 3 * 86400000,
   },
   {
-    id: 2,
-    type: 'IMAGE',
-    content: 'बिजली बिल भुगतान रसीद राशि 1240 रुपये',
-    filePath: 'file:///photos/receipt.jpg',
-    detection_type: 'TEXT',
-    timestamp: SEARCH_NOW - 86400000,
-  },
-  {
     id: 3,
     type: 'IMAGE',
     content: 'Paid at the counter. Bill no 44812, electricity board.',
-    filePath: 'file:///photos/counter.jpg',
+    filePath: scene('passbook'),
     detection_type: 'TEXT',
     timestamp: SEARCH_NOW - 7 * 86400000,
   },
@@ -384,7 +386,7 @@ const SEARCH_RESULTS: DocumentRecord[] = [
     id: 4,
     type: 'IMAGE',
     content: 'Paper, Document, Text',
-    filePath: 'file:///photos/paper.jpg',
+    filePath: scene('ticket'),
     detection_type: 'OBJECT',
     timestamp: SEARCH_NOW - 9 * 86400000,
   },
@@ -397,7 +399,8 @@ const SearchFrame: React.FC<{ query?: string; listening?: boolean; children: Rea
 }) => {
   const { t } = useStrings();
   return (
-    <Screen padBottom={false}>
+    <Screen padTop={false}>
+      <Awning place="home">
       <View style={styles.searchHead}>
         <IconButton icon="back" label={t('search.close')} onPress={noop} />
         <View style={styles.fill}>
@@ -407,10 +410,11 @@ const SearchFrame: React.FC<{ query?: string; listening?: boolean; children: Rea
             placeholder={t('search.placeholder')}
             onVoicePress={noop}
             listening={listening}
-            active={listening || undefined}
+            active={listening}
           />
         </View>
       </View>
+      </Awning>
       {children}
     </Screen>
   );
@@ -442,8 +446,8 @@ const SearchResultsStory = () => {
         ))}
       </View>
       <ScrollView contentContainerStyle={styles.searchList}>
-        <View style={styles.stack}>
-          <AppText variant="label" color="textSecondary">
+        <View style={styles.results}>
+          <AppText variant="heading">
             {t('search.found', { n: shown.length })}
           </AppText>
           <View style={styles.row}>
@@ -455,7 +459,7 @@ const SearchResultsStory = () => {
             ))}
           </View>
           {shown.map((item, i) => (
-            <ResultItem key={item.id} item={item} query={q} index={i} pinned={i === 1} onPress={noop} />
+            <ResultItem key={item.id} item={item} query={q} index={i} pinned={i === 0} onPress={noop} />
           ))}
         </View>
       </ScrollView>
@@ -512,9 +516,77 @@ const searchNothingIndexing = () => (
   </SearchFrame>
 );
 
+// ─── Home ───────────────────────────────────────────────────────────────────
+
+const HOUR = 3600000;
+const tile = (count: number | null, ...photosOf: string[]) => ({ count, capped: false, photos: photosOf.map(scene) });
+
+const HOME: HomeViewProps = {
+  onOpenSearch: noop,
+  onVoicePress: noop,
+  listening: false,
+  understanding: false,
+  photos: { running: false, paused: false, quick: false, processed: 0, checked: 2400, total: 2400, lastChecked: SEARCH_NOW - 2 * HOUR },
+  papers: { running: false, done: 0, total: 0, lastChecked: SEARCH_NOW - 2 * HOUR },
+  onCheck: noop,
+  onPause: noop,
+  onResume: noop,
+  collections: {
+    id: tile(4, 'aadhaar', 'passbook', 'ticket'),
+    bill: tile(23, 'ticket', 'passbook', 'bill'),
+    medicine: tile(9, 'medicine', 'bill'),
+    bank: tile(6, 'passbook'),
+    screenshot: tile(1240, 'ticket', 'sunset', 'chat'),
+    family: tile(312, 'child', 'sunset', 'family'),
+  },
+  onOpenCollection: noop,
+  pinned: [
+    { uri: scene('aadhaar'), kind: 'IMAGE', title: 'My Aadhaar', pinnedAt: 3 },
+    { uri: 'file:///rent.pdf', kind: 'DOCUMENT', title: 'Rent agreement', pinnedAt: 2 },
+    { uri: scene('medicine'), kind: 'IMAGE', title: 'BP tablets', pinnedAt: 1 },
+  ],
+  onOpenPinned: noop,
+  recent: ['bill', 'family', 'thali', 'sunset', 'cat'].map(scene),
+  onOpenPhoto: noop,
+  now: new Date(2026, 11, 30, 9),
+};
+
+const home = () => (
+  <WithTabs active="home">
+    <HomeView {...HOME} />
+  </WithTabs>
+);
+/** A new phone: photos still being read, nothing found or starred yet. */
+const homeNew = () => (
+  <WithTabs active="home">
+    <HomeView
+      {...HOME}
+      photos={{ ...HOME.photos, running: true, processed: 1240, checked: 1240, lastChecked: null }}
+      collections={{ id: tile(0), bill: tile(2, 'bill'), medicine: tile(0), bank: tile(0), screenshot: tile(0), family: tile(null) }}
+      pinned={[]}
+      recent={[]}
+    />
+  </WithTabs>
+);
+
+const viewer = () => (
+  <PhotoViewer
+    items={[{ uri: scene('bill'), takenAt: SEARCH_NOW - 5 * HOUR, text: 'BSES Rajdhani बिजली बिल Electricity bill for October. Amount due ₹ 1,240. CA no. XXXX XXXX 2291' }]}
+    index={0}
+    onClose={noop}
+    onReadText={noop}
+    highlightTerms={['बिजली', 'बिल', 'Electricity', 'bill']}
+  />
+);
+
 export const STORIES: Record<string, { title: string; lang: 'en' | 'hi'; render: () => React.ReactElement }> = {
   kit: { title: 'UI kit (English)', lang: 'en', render: () => <WithTabs active="home"><Kit /></WithTabs> },
   'kit-hi': { title: 'UI kit (Hindi)', lang: 'hi', render: () => <WithTabs active="home"><Kit /></WithTabs> },
+  home: { title: 'Home', lang: 'en', render: home },
+  'home-hi': { title: 'Home (Hindi)', lang: 'hi', render: home },
+  'home-new': { title: 'Home on a new phone, photos still being read', lang: 'en', render: homeNew },
+  viewer: { title: 'Photo viewer', lang: 'en', render: viewer },
+  'viewer-hi': { title: 'Photo viewer (Hindi)', lang: 'hi', render: viewer },
   settings: { title: 'Settings', lang: 'en', render: settings },
   'settings-hi': { title: 'Settings (Hindi)', lang: 'hi', render: settings },
   models: { title: 'Voice and photo search sheet', lang: 'en', render: models },
@@ -568,7 +640,9 @@ const styles = StyleSheet.create({
   lockDemo: { alignItems: 'center', paddingVertical: Space.xxl },
   lockTarget: { paddingHorizontal: Space.md, paddingVertical: Space.xs },
   tabBanner: { marginHorizontal: GUTTER, marginBottom: Space.sm },
-  searchHead: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, paddingLeft: Space.xs, paddingRight: GUTTER, paddingVertical: Space.sm },
-  searchFilters: { paddingHorizontal: GUTTER, paddingBottom: Space.sm },
-  searchList: { paddingHorizontal: GUTTER, paddingBottom: Space.huge },
+  pins: { justifyContent: 'space-between', paddingTop: Space.xl },
+  searchHead: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, paddingLeft: Space.xs, paddingRight: GUTTER, paddingTop: Space.sm, paddingBottom: Space.md },
+  searchFilters: { paddingHorizontal: GUTTER, marginTop: Layout.scallop + Space.md },
+  searchList: { paddingHorizontal: GUTTER, paddingTop: Space.md, paddingBottom: Space.huge },
+  results: { gap: Space.xl },
 });

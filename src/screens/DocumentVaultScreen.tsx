@@ -22,7 +22,9 @@ import {
   Tag,
   useToast,
 } from '../components/ui';
-import { Colors, GUTTER, Radius, Space, Touch } from '../theme';
+import { Colors, GUTTER, Layout, Places, Space, Stroke, Touch } from '../theme';
+import { PaperTile } from '../components/art';
+import { PaperFolders } from './papers/PaperFolders';
 import { formatWhen, useStrings } from '../i18n';
 import { RootStackParamList } from '../navigation/types';
 import { getAllDocuments, searchDocuments } from '../database';
@@ -33,13 +35,11 @@ import { useScreenFocus } from '../hooks/useScreenFocus';
 import { forgetIfGone } from '../utils/MissingFiles';
 import { AppLogger } from '../utils/AppLogger';
 import {
-  PAPER_GROUPS,
   PAPER_GROUP_LOOK,
   Paper,
   PaperGroup,
   countByGroup,
   matchesQuery,
-  tintOf,
   toPaper,
 } from '../utils/PaperGroups';
 
@@ -58,8 +58,8 @@ const openPdf = (filePath: string): void => {
 };
 
 /**
- * Papers: every PDF Pinpointer has read, newest first. Six big tiles (ID
- * cards, Bills, Bank, Medical, Tax, Other) narrow the list; the search
+ * Papers: every PDF Pinpointer has read, newest first. Six painted folders
+ * (ID cards, Bills, Bank, Medical, Tax, Other) narrow the list; the search
  * button finds a paper by any word in it, Hindi too. "Where Pinpointer
  * looks" opens the folders screen, and "Add a folder or PDF" adds more.
  */
@@ -187,7 +187,6 @@ export const DocumentVaultScreen: React.FC = () => {
       detail={totalDocs > 0 ? t('progress.countShort', { done: docSyncCount, total: totalDocs }) : undefined}
       value={totalDocs > 0 ? docSyncCount / totalDocs : undefined}
       state="running"
-      icon="papers"
       style={styles.gutter}
       testID="papers-progress"
     />
@@ -196,7 +195,6 @@ export const DocumentVaultScreen: React.FC = () => {
       title={t('progress.allPapersReady', { total })}
       detail={t('progress.checked', { when: ago(lastDocSyncTime) })}
       state="done"
-      icon="papers"
       actionLabel={t('progress.checkAgain')}
       onAction={findPapers}
       style={styles.gutter}
@@ -205,84 +203,43 @@ export const DocumentVaultScreen: React.FC = () => {
   ) : null;
 
   return (
-    <Screen testID="papers-screen">
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="papers-scroll">
-        <ScreenHeader
-          title={t('papers.title')}
-          subtitle={total > 0 ? t('papers.count', { n: total }) : undefined}
-          actions={
-            total > 0 ? (
-              <IconButton
-                icon={searchOpen ? 'close' : 'search'}
-                label={t(searchOpen ? 'papers.closeSearch' : 'papers.search')}
-                variant="tonal"
-                onPress={searchOpen ? closeSearch : () => setSearchOpen(true)}
-                testID="papers-search-toggle"
-              />
-            ) : undefined
-          }
-        />
-
-        {searchOpen ? (
-          <View style={styles.gutter}>
-            <SearchField
-              value={query}
-              onChangeText={setQuery}
-              placeholder={t('papers.searchPlaceholder')}
-              autoFocus
-              returnKeyType="search"
-              testID="papers-search"
+    <Screen testID="papers-screen" padTop={false}>
+      <ScreenHeader
+        place="papers"
+        title={t('papers.title')}
+        subtitle={total > 0 ? t('papers.count', { n: total }) : undefined}
+        actions={
+          total > 0 ? (
+            <IconButton
+              icon={searchOpen ? 'close' : 'search'}
+              label={t(searchOpen ? 'papers.closeSearch' : 'papers.search')}
+              variant="paper"
+              size={52}
+              onPress={searchOpen ? closeSearch : () => setSearchOpen(true)}
+              testID="papers-search-toggle"
             />
-          </View>
+          ) : undefined
+        }
+      >
+        {searchOpen ? (
+          <SearchField
+            value={query}
+            onChangeText={setQuery}
+            placeholder={t('papers.searchPlaceholder')}
+            autoFocus
+            returnKeyType="search"
+            containerStyle={styles.search}
+            testID="papers-search"
+          />
         ) : null}
+      </ScreenHeader>
 
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="papers-scroll">
         {progress}
 
-        {!searchOpen && total > 0 ? (
-          <View
-            style={styles.grid}
-            accessibilityRole="radiogroup"
-            accessibilityLabel={t('papers.categories')}
-            testID="papers-groups"
-          >
-            {PAPER_GROUPS.map((g, i) => {
-              const look = PAPER_GROUP_LOOK[g];
-              const tint = tintOf(g);
-              const selected = group === g;
-              const n = counts[g];
-              return (
-                <Reveal key={g} index={i} style={styles.tileSlot}>
-                  <PressableScale
-                    onPress={() => setGroup(selected ? null : g)}
-                    disabled={n === 0}
-                    accessibilityRole="radio"
-                    accessibilityLabel={t('papers.categoryLabel', { name: t(look.label), n })}
-                    accessibilityState={{ selected, checked: selected, disabled: n === 0 }}
-                    style={[styles.tile, selected ? styles.tileOn : null, n === 0 ? styles.tileEmpty : null]}
-                    testID={`papers-group-${g}`}
-                  >
-                    <View style={[styles.tileIcon, { backgroundColor: tint.bg }]}>
-                      <Icon name={look.icon} size={24} color={tint.ink} strokeWidth={1.9} />
-                    </View>
-                    <AppText variant="labelStrong" numberOfLines={2}>
-                      {t(look.label)}
-                    </AppText>
-                    <AppText variant="small" color={selected ? 'onPrimarySoft' : 'textMuted'}>
-                      {String(n)}
-                    </AppText>
-                    {selected ? (
-                      <View style={styles.tileCheck}>
-                        <Icon name="check" size={16} color={Colors.onPrimary} strokeWidth={2.5} />
-                      </View>
-                    ) : null}
-                  </PressableScale>
-                </Reveal>
-              );
-            })}
-          </View>
-        ) : null}
+        {!searchOpen && total > 0 ? <PaperFolders counts={counts} selected={group} onSelect={setGroup} /> : null}
 
-        {!searchOpen ? (
+        {!searchOpen && !group ? (
           <Card flush style={[styles.gutter, styles.where]}>
             <ListRow
               icon="folder"
@@ -298,6 +255,8 @@ export const DocumentVaultScreen: React.FC = () => {
         {total === 0 && !isSyncingDocs ? (
           <EmptyState
             icon="papers"
+            mood="idle"
+            paint={Places.papers.bg}
             title={t('papers.emptyTitle')}
             body={t('papers.emptyBody')}
             actionLabel={t('progress.findNewPapers')}
@@ -311,6 +270,7 @@ export const DocumentVaultScreen: React.FC = () => {
         {total > 0 && debounced && shown.length === 0 ? (
           <EmptyState
             icon="search"
+            paint={Places.papers.bg}
             title={t('papers.noMatchTitle', { q: debounced })}
             body={t('papers.noMatchBody')}
             testID="papers-no-match"
@@ -389,7 +349,7 @@ export const DocumentVaultScreen: React.FC = () => {
           testID="papers-add-files"
         />
         <View style={styles.tip}>
-          <Icon name="share" size={20} color={Colors.textMuted} strokeWidth={2} />
+          <Icon name="share" size={22} />
           <AppText variant="small" color="textSecondary" style={styles.flex}>
             {t('papers.shareTip')}
           </AppText>
@@ -408,15 +368,14 @@ interface PaperRowProps {
   testID?: string;
 }
 
-/** One paper: a tinted icon, its name, when it was added, its kind and a star. */
+/** One paper: its kind's drawing, its name, when it was added and a star. */
 const PaperRow: React.FC<PaperRowProps> = ({ paper, when, pinned, onOpen, onStar, testID }) => {
   const { t } = useStrings();
   const look = PAPER_GROUP_LOOK[paper.group];
-  const tint = tintOf(paper.group);
   const title = paper.title || t('papers.untitled');
   const added = t('papers.added', { when });
   return (
-    <Card style={styles.rowCard} testID={testID}>
+    <View style={styles.rowCard} testID={testID}>
       <PressableScale
         onPress={onOpen}
         pressedScale={0.985}
@@ -425,9 +384,7 @@ const PaperRow: React.FC<PaperRowProps> = ({ paper, when, pinned, onOpen, onStar
         style={styles.rowMain}
         testID={testID ? `${testID}-open` : undefined}
       >
-        <View style={[styles.rowIcon, { backgroundColor: tint.bg }]}>
-          <Icon name="papers" size={26} color={tint.ink} strokeWidth={1.75} />
-        </View>
+        <PaperTile kind={look.tint} size={68} />
         <View style={styles.flex}>
           <AppText variant="bodyStrong" numberOfLines={2}>
             {title}
@@ -446,71 +403,26 @@ const PaperRow: React.FC<PaperRowProps> = ({ paper, when, pinned, onOpen, onStar
         accessibilityHint={t(pinned ? 'viewer.unmarkImportant' : 'viewer.markImportant')}
         selected={pinned}
         filled={pinned}
-        iconColor={pinned ? Colors.important : Colors.textMuted}
-        fillColor={Colors.importantStar}
+        iconSize={28}
+        fillColor={Colors.star}
         onPress={onStar}
         testID={testID ? `${testID}-star` : undefined}
       />
-    </Card>
+    </View>
   );
 };
 
-const TILE_GAP = Space.sm + 2;
-
 const styles = StyleSheet.create({
-  content: { paddingBottom: Space.huge },
+  content: { paddingTop: Layout.scallop + Space.lg, paddingBottom: Space.huge },
   flex: { flex: 1 },
   flexShrink: { flexShrink: 1 },
-  gutter: { marginHorizontal: GUTTER, marginBottom: Space.md },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: GUTTER,
-    gap: TILE_GAP,
-    marginBottom: Space.lg,
-  },
-  tileSlot: { width: '31.5%', flexGrow: 1 },
-  tile: {
-    minHeight: 120,
-    backgroundColor: Colors.surface,
-    borderRadius: Radius.md - 2,
-    borderWidth: 1.5,
-    borderColor: Colors.line,
-    padding: Space.md,
-    gap: Space.xs + 2,
-  },
-  tileOn: { borderColor: Colors.primary, backgroundColor: Colors.primarySoft },
-  tileEmpty: { opacity: 0.55 },
-  tileIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.xs + 4,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tileCheck: {
-    position: 'absolute',
-    top: Space.sm,
-    right: Space.sm,
-    width: 24,
-    height: 24,
-    borderRadius: Radius.pill,
-    backgroundColor: Colors.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  where: { marginBottom: 0 },
+  gutter: { marginHorizontal: GUTTER, marginBottom: Space.lg },
+  search: { marginHorizontal: GUTTER, marginBottom: Space.md },
+  where: { marginTop: Space.xl, marginBottom: 0 },
   searchGap: { height: Space.sm },
-  list: { paddingHorizontal: GUTTER, gap: Space.md },
-  rowCard: { flexDirection: 'row', alignItems: 'center', paddingVertical: Space.sm, paddingLeft: Space.md, paddingRight: Space.xs },
-  rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Space.md, minHeight: Touch.comfortable },
-  rowIcon: {
-    width: 52,
-    height: 52,
-    borderRadius: Radius.sm,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  list: { paddingHorizontal: GUTTER },
+  rowCard: { flexDirection: 'row', alignItems: 'center', borderBottomWidth: Stroke.chip, borderBottomColor: Colors.line },
+  rowMain: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: Space.md + 2, minHeight: Touch.comfortable, paddingVertical: Space.md },
   meta: { flexDirection: 'row', alignItems: 'center', gap: Space.sm, marginTop: Space.xxs },
   more: { alignSelf: 'center', marginTop: Space.sm },
   add: { marginTop: Space.xl },

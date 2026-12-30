@@ -48,8 +48,8 @@ export interface HighlightedTextProps extends Omit<TextProps, 'children'> {
 }
 
 /**
- * Text with the searched words marked in "found" cyan, so the user sees why
- * a result matched. Marks every match, not only the first.
+ * Text with the searched words marked with a yellow highlighter, so the
+ * person sees why a result matched. Marks every match, not only the first.
  */
 export const HighlightedText: React.FC<HighlightedTextProps> = ({
   text,
@@ -77,7 +77,7 @@ export const HighlightedText: React.FC<HighlightedTextProps> = ({
 const styles = StyleSheet.create({
   match: {
     fontFamily: Fonts.bold,
-    color: Colors.foundInk,
-    backgroundColor: Colors.foundSoft,
+    color: Colors.text,
+    backgroundColor: Colors.marker,
   },
 });

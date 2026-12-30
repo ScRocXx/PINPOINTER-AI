@@ -1,24 +1,19 @@
 /**
- * The pictures at the top of the first-run steps, drawn with views so they
- * cost no image files. The person's photos are the colour of the app, so
- * these are drawn stand-ins: an ID card, a bill, a family photo, a medicine
- * strip, PDFs. Each enters once (pins drop, cards float in, the lock-on
- * corners close on what Pinpointer finds) and then stays still. Reduce
- * Motion shows the end state straight away.
+ * The scenes on the first-run awnings. Each plays once, tells one thing and
+ * rests: the pin hops along the shelf and circles what it was looking for
+ * (welcome), finds the bill among the photos, then a paper in a folder. All
+ * drawn from the same boxes and labels as the app, so nothing here is new
+ * when people reach Home. Reduce Motion shows the last moment straight away.
  */
 import React, { useEffect, useRef } from 'react';
-import { Animated, StyleProp, StyleSheet, useWindowDimensions, View, ViewStyle } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import Svg, { Path } from 'react-native-svg';
-import { LockOnCorners, PinMark, Reveal } from '../../components/ui';
-import { Art, Colors, Duration, Ease, GUTTER, Radius, Space } from '../../theme';
+import { Animated, Easing, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { PenRing, Pin } from '../../components/ui';
+import { BoxArt, Rays } from '../../components/art';
+import { Colors, GUTTER, Paints, Spring, Stroke, Tints, TintName } from '../../theme';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
-/** The receipt's torn bottom edge, drawn in a 76 x 98 box. */
-const RECEIPT = 'M0 0H76V90L66.5 98L57 90L47.5 98L38 90L28.5 98L19 90L9.5 98L0 90Z';
-
-/** 0 → 1 once, after `delay`; 1 straight away with Reduce Motion. */
-const useEntrance = (delay: number, spring = false): Animated.Value => {
+/** 0 → 1 with a pop, once, after `delay`; 1 straight away with Reduce Motion. */
+const usePop = (delay: number): Animated.Value => {
   const reduceMotion = useReducedMotion();
   const value = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -26,41 +21,14 @@ const useEntrance = (delay: number, spring = false): Animated.Value => {
       value.setValue(1);
       return;
     }
-    const anim = spring
-      ? Animated.spring(value, { toValue: 1, delay, damping: 9, stiffness: 150, mass: 1, useNativeDriver: true })
-      : Animated.timing(value, { toValue: 1, delay, duration: Duration.slow, easing: Ease.standard, useNativeDriver: true });
+    const anim = Animated.spring(value, { toValue: 1, delay, ...Spring.pop, useNativeDriver: true });
     anim.start();
     return () => anim.stop();
-  }, [delay, reduceMotion, spring, value]);
+  }, [delay, reduceMotion, value]);
   return value;
 };
 
-/** A card that floats up into place at a slight tilt. */
-const FloatIn: React.FC<{ delay: number; rotate: string; style: StyleProp<ViewStyle>; children?: React.ReactNode }> = ({
-  delay,
-  rotate,
-  style,
-  children,
-}) => {
-  const p = useEntrance(delay);
-  const translateY = p.interpolate({ inputRange: [0, 1], outputRange: [14, 0] });
-  return <Animated.View style={[style, { opacity: p, transform: [{ translateY }, { rotate }] }]}>{children}</Animated.View>;
-};
-
-/** Grey bars standing in for lines of text. */
-const Lines: React.FC<{ widths: Array<number | `${number}%`>; height?: number; color?: string }> = ({
-  widths,
-  height = 5,
-  color = Colors.lineMedium,
-}) => (
-  <>
-    {widths.map((width, i) => (
-      <View key={i} style={[styles.line, { width, height, backgroundColor: color }]} />
-    ))}
-  </>
-);
-
-/** Fits a fixed-size drawing into the screen width (small phones scale it down). */
+/** Fits a fixed-size drawing into the screen (small phones scale it down). */
 const Fit: React.FC<{ width: number; height: number; children: React.ReactNode; testID?: string }> = ({
   width,
   height,
@@ -68,8 +36,10 @@ const Fit: React.FC<{ width: number; height: number; children: React.ReactNode; 
   testID,
 }) => {
   const window = useWindowDimensions();
-  const room = Math.max(0, (window.width || width) - 2 * (GUTTER + Space.xs));
-  const scale = Math.min(1, room / width);
+  const room = Math.max(0, (window.width || width) - 2 * GUTTER);
+  // The words come first: a third of the screen at most, a fifth on short phones.
+  const tall = window.height || 800;
+  const scale = Math.min(1, room / width, (tall * (tall < 700 ? 0.2 : 0.32)) / height);
   return (
     <View
       style={[styles.fitBox, { width: width * scale, height: height * scale }]}
@@ -82,259 +52,250 @@ const Fit: React.FC<{ width: number; height: number; children: React.ReactNode; 
   );
 };
 
-const WELCOME_W = 320;
-const WELCOME_H = 300;
+// ─── Welcome ────────────────────────────────────────────────────────────────
 
-/** Step 1: the mark drops in among the things people look for. */
+const W = 350;
+const H = 252;
+const BOX = 102;
+const GAP = (W - BOX * 3) / 4;
+const boxLeft = (i: number) => GAP + i * (BOX + GAP);
+const HOP_START = 700;
+const HOP_MS = 430;
+const HOP_REST = 200;
+const FOUND_AT = HOP_START + 2 * (HOP_MS + HOP_REST) + 60;
+
+const MiniBox: React.FC<{ kind: TintName; at: number; card: TintName; found?: boolean }> = ({ kind, at, card, found = false }) => {
+  const paint = Tints[kind];
+  const pop = usePop(120 + at * 110);
+  const rise = usePop(found ? FOUND_AT : 260 + at * 110);
+  return (
+    <Animated.View
+      style={[
+        styles.mini,
+        { left: boxLeft(at) },
+        {
+          opacity: pop.interpolate({ inputRange: [0, 0.3], outputRange: [0, 1], extrapolate: 'clamp' }),
+          transform: [{ translateY: pop.interpolate({ inputRange: [0, 1], outputRange: [40, 0] }) }],
+        },
+      ]}
+    >
+      <View style={[styles.miniBack, { backgroundColor: paint.deep }]} />
+      <Animated.View
+        style={[
+          styles.card,
+          {
+            transform: [
+              { translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [found ? 6 : 40, found ? -44 : 0] }) },
+              { rotate: `${at % 2 === 0 ? -5 : 5}deg` },
+            ],
+          },
+        ]}
+      >
+        <View style={[styles.cardFace, { backgroundColor: Tints[card].bg }]}>
+          <BoxArt kind={card} width={58} />
+        </View>
+        {found ? <PenRing inset={5} thickness={4} delay={FOUND_AT + 260} /> : null}
+      </Animated.View>
+      <View style={[styles.miniFront, { backgroundColor: paint.bg }]}>
+        <View style={StyleSheet.absoluteFill}>
+          <Rays kind={kind} />
+        </View>
+        <BoxArt kind={kind} width={78} />
+      </View>
+    </Animated.View>
+  );
+};
+
+/** Step 1: the pin hops along the shelf until it finds the right box. */
 export const WelcomeArt: React.FC = () => {
-  const drop = useEntrance(100, true);
-  const pinY = drop.interpolate({ inputRange: [0, 1], outputRange: [-80, 0] });
-  const pinOpacity = drop.interpolate({ inputRange: [0, 0.3, 1], outputRange: [0, 1, 1], extrapolate: 'clamp' });
+  const reduceMotion = useReducedMotion();
+  const hop = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      hop.setValue(2);
+      return;
+    }
+    const jump = (toValue: number) =>
+      Animated.timing(hop, { toValue, duration: HOP_MS, easing: Easing.inOut(Easing.quad), useNativeDriver: true });
+    const anim = Animated.sequence([Animated.delay(HOP_START), jump(1), Animated.delay(HOP_REST), jump(2)]);
+    anim.start();
+    return () => anim.stop();
+  }, [hop, reduceMotion]);
+
+  // Stands on the first two boxes, then beside the last one's photo.
+  const x = hop.interpolate({ inputRange: [0, 1, 2], outputRange: [boxLeft(0) + 12, boxLeft(1) + 12, boxLeft(1) + 46] });
+  const y = hop.interpolate({ inputRange: [0, 0.5, 1, 1.5, 2], outputRange: [0, -46, 0, -40, 0] });
 
   return (
-    <Fit width={WELCOME_W} height={WELCOME_H} testID="welcome-art">
-      <View style={styles.halo} />
-
-      {/* The ID card, which the corners lock on to */}
-      <FloatIn delay={500} rotate="-8deg" style={styles.idCard}>
-        <LinearGradient colors={[...Art.flag]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.idStripe} />
-        <View style={styles.idBody}>
-          <View style={styles.idPhoto} />
-          <View style={styles.idLines}>
-            <Lines widths={['100%', '70%', '85%']} />
-          </View>
-        </View>
-      </FloatIn>
-      <View style={styles.idLock}>
-        <LockOnCorners delay={1000} inset={0} />
-      </View>
-
-      {/* A bill */}
-      <FloatIn delay={600} rotate="7deg" style={styles.receipt}>
-        <Svg width={76} height={98} style={StyleSheet.absoluteFill}>
-          <Path d={RECEIPT} fill={Colors.surface} />
-        </Svg>
-        <View style={styles.receiptLines}>
-          <Lines widths={['60%']} height={6} color={Colors.primary} />
-          <Lines widths={['100%', '100%', '75%']} />
-          <View style={styles.receiptTotal} />
-        </View>
-      </FloatIn>
-
-      {/* A family photo */}
-      <FloatIn delay={700} rotate="-4deg" style={styles.family}>
-        <LinearGradient colors={[...Art.warm]} locations={[0, 0.7, 1]} style={StyleSheet.absoluteFill} />
-        <View style={[styles.person, styles.personA]} />
-        <View style={[styles.head, styles.headA]} />
-        <View style={[styles.person, styles.personB]} />
-        <View style={[styles.head, styles.headB]} />
-      </FloatIn>
-
-      {/* A medicine strip */}
-      <FloatIn delay={800} rotate="5deg" style={styles.strip}>
-        <LinearGradient colors={[...Art.strip]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-        <View style={styles.pills}>
-          {[0, 1, 2, 3].map(i => (
-            <View key={i} style={[styles.pill, i === 3 ? styles.pillUsed : null]} />
-          ))}
-        </View>
-      </FloatIn>
-
-      {/* The mark, dropping in last-but-first */}
-      <Animated.View style={[styles.pins, { opacity: pinOpacity, transform: [{ translateY: pinY }] }]}>
-        <PinMark size={128} background={Colors.sunken} />
+    <Fit width={W} height={H} testID="welcome-art">
+      <MiniBox kind="medicine" at={0} card="other" />
+      <MiniBox kind="bank" at={1} card="other" />
+      <MiniBox kind="id" at={2} card="bill" found />
+      <View style={styles.board} />
+      <Animated.View style={[styles.hopper, { transform: [{ translateX: x }, { translateY: y }] }]}>
+        <Pin size={104} mood="idle" shadow playful />
       </Animated.View>
     </Fit>
   );
 };
 
-const PHOTO_TILES: Array<{ colors: readonly string[]; locations?: number[]; diagonal?: boolean }> = [
-  { colors: Art.sky, locations: [0, 0.48, 0.49, 1], diagonal: true },
-  { colors: Art.sunset, locations: [0, 0.6, 1] },
-  { colors: [] }, // a screenshot
-  { colors: Art.dusk, locations: [0, 0.5, 1], diagonal: true },
-  { colors: [] }, // the bill Pinpointer finds
-  { colors: Art.shore, locations: [0, 0.58, 0.59, 1] },
+// ─── Photos ─────────────────────────────────────────────────────────────────
+
+const PRINT = 92;
+const PRINTS: Array<{ kind: TintName; left: number; top: number; rotate: number }> = [
+  { kind: 'family', left: 8, top: 6, rotate: -7 },
+  { kind: 'screenshot', left: 116, top: 0, rotate: 4 },
+  { kind: 'medicine', left: 224, top: 10, rotate: -3 },
+  { kind: 'id', left: 18, top: 104, rotate: 5 },
+  { kind: 'bank', left: 232, top: 108, rotate: 7 },
+  { kind: 'bill', left: 124, top: 98, rotate: -4 },
 ];
 
-/** Step 2: a few of "your photos", and the corners find the bill among them. */
-export const PhotosArt: React.FC = () => (
-  <Fit width={300} height={192} testID="photos-art">
-    <View style={styles.grid}>
-      {PHOTO_TILES.map((tile, i) => (
-        <Reveal key={i} index={i} style={styles.tileCell}>
-          {i === 2 ? (
-            <View style={[styles.tile, styles.tileFlat]}>
-              <View style={styles.phone} />
-            </View>
-          ) : i === 4 ? (
-            <View style={[styles.tile, styles.tileFound]}>
-              <View style={styles.miniReceipt}>
-                <Svg width={48} height={64} viewBox="0 0 76 98" style={StyleSheet.absoluteFill}>
-                  <Path d={RECEIPT} fill={Colors.surface} />
-                </Svg>
-                <View style={styles.miniReceiptLines}>
-                  <Lines widths={['60%']} height={5} color={Colors.primary} />
-                  <Lines widths={['100%', '100%']} height={4} />
-                  <View style={styles.miniTotal} />
-                </View>
-              </View>
-              <LockOnCorners delay={400} />
-            </View>
-          ) : (
-            <LinearGradient
-              colors={[...tile.colors]}
-              locations={tile.locations}
-              start={{ x: 0, y: 0 }}
-              end={tile.diagonal ? { x: 1, y: 1 } : { x: 0, y: 1 }}
-              style={styles.tile}
-            />
-          )}
-        </Reveal>
-      ))}
-    </View>
-  </Fit>
-);
-
-/** Step 3: PDFs fan out of the phone's folders; the corners find one. */
-export const PapersArt: React.FC = () => (
-  <Fit width={300} height={200} testID="papers-art">
-    <View style={styles.papersHalo} />
-    {[
-      { rotate: '-12deg', left: 46, top: 40, delay: 0 },
-      { rotate: '10deg', left: 158, top: 38, delay: 1 },
-    ].map(paper => (
-      <Reveal key={paper.rotate} index={paper.delay} style={[styles.paper, { left: paper.left, top: paper.top }]}>
-        <View style={[styles.paperFace, { transform: [{ rotate: paper.rotate }] }]}>
-          <Lines widths={['55%', '100%', '100%', '80%', '100%', '65%']} height={5} />
-        </View>
-      </Reveal>
-    ))}
-    <Reveal index={2} style={[styles.paper, styles.paperFront]}>
-      <View style={styles.paperFace}>
-        <View style={styles.paperFold} />
-        <Lines widths={['60%']} height={7} color={Colors.primary} />
-        <Lines widths={['100%', '100%', '85%', '100%', '70%']} height={5} />
-        <View style={styles.paperTotal} />
+const Print: React.FC<{ kind: TintName; left: number; top: number; rotate: number; index: number }> = ({ kind, left, top, rotate, index }) => {
+  const pop = usePop(120 + index * 80);
+  const found = kind === 'bill';
+  return (
+    <Animated.View
+      style={[
+        styles.print,
+        { left, top },
+        {
+          opacity: pop.interpolate({ inputRange: [0, 0.3], outputRange: [0, 1], extrapolate: 'clamp' }),
+          transform: [
+            { scale: pop.interpolate({ inputRange: [0, 1], outputRange: [1.5, 1] }) },
+            { rotate: pop.interpolate({ inputRange: [0, 1], outputRange: [`${rotate * 4}deg`, `${rotate}deg`] }) },
+          ],
+        },
+      ]}
+    >
+      <View style={[styles.printFace, { backgroundColor: Tints[kind].bg }]}>
+        <BoxArt kind={kind} width={PRINT - 22} />
       </View>
-      <LockOnCorners delay={500} />
-    </Reveal>
+      {found ? <PenRing inset={7} thickness={4.5} delay={1250} /> : null}
+    </Animated.View>
+  );
+};
+
+/** Step 2: photos fall on the table, and the pin finds the bill among them. */
+export const PhotosArt: React.FC = () => (
+  <Fit width={324} height={214} testID="photos-art">
+    {PRINTS.map((p, i) => (
+      <Print key={p.kind} {...p} index={i} />
+    ))}
+    <Pin size={92} mood="found" delay={820} style={styles.photosPin} />
   </Fit>
 );
 
-const CARD_SHADOW: ViewStyle = { boxShadow: '0px 8px 20px rgba(54, 38, 140, 0.14)' };
+// ─── Papers ─────────────────────────────────────────────────────────────────
+
+const SHEETS = [
+  { left: 34, up: 74, rotate: '-9deg', delay: 260 },
+  { left: 158, up: 80, rotate: '8deg', delay: 340 },
+  { left: 96, up: 96, rotate: '-1deg', delay: 440 },
+];
+
+const Sheet: React.FC<{ left: number; up: number; rotate: string; delay: number; front: boolean }> = ({ left, up, rotate, delay, front }) => {
+  const rise = usePop(delay);
+  return (
+    <Animated.View
+      style={[
+        styles.sheet,
+        { left },
+        { transform: [{ translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [70, -up + 74] }) }, { rotate }] },
+      ]}
+    >
+      <View style={[styles.sheetHead, { backgroundColor: front ? Paints.neel.deep : Colors.lineStrong }]} />
+      {(['100%', '100%', '72%'] as const).map((w, i) => (
+        <View key={i} style={[styles.sheetLine, { width: w }]} />
+      ))}
+      {front ? <PenRing inset={6} thickness={4.5} delay={1300} style={styles.sheetRing} /> : null}
+    </Animated.View>
+  );
+};
+
+/** Step 3: papers rise out of a folder, and the pin lands on the right one. */
+export const PapersArt: React.FC = () => (
+  <Fit width={300} height={214} testID="papers-art">
+    <View style={styles.folderTab} />
+    <View style={styles.folderBack} />
+    {SHEETS.map((s, i) => (
+      <Sheet key={s.left} {...s} front={i === SHEETS.length - 1} />
+    ))}
+    <View style={styles.folderFront}>
+      <View style={styles.folderLabel} />
+    </View>
+    <Pin size={92} mood="found" delay={820} style={styles.papersPin} />
+  </Fit>
+);
 
 const styles = StyleSheet.create({
   fitBox: { alignSelf: 'center', overflow: 'visible' },
   fitInner: { transformOrigin: 'top left' },
-  line: { borderRadius: 3 },
 
   // Welcome
-  halo: {
+  mini: { position: 'absolute', bottom: 14, width: BOX, height: 152 },
+  miniBack: { position: 'absolute', left: 4, right: 4, bottom: 82, height: 18, borderTopLeftRadius: 4, borderTopRightRadius: 4 },
+  miniFront: {
     position: 'absolute',
-    top: 40,
-    left: 50,
-    width: 220,
-    height: 220,
-    borderRadius: 110,
-    backgroundColor: Colors.sunken,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 90,
+    borderRadius: 5,
+    overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  pins: { position: 'absolute', top: 76, left: 96 },
-  idCard: {
+  card: { position: 'absolute', bottom: 42, left: 15, padding: 4, backgroundColor: Colors.surface, borderRadius: 3 },
+  cardFace: { width: 64, height: 60, alignItems: 'center', justifyContent: 'center' },
+  board: {
     position: 'absolute',
-    top: 18,
-    left: 8,
-    width: 112,
-    height: 72,
-    borderRadius: Radius.xs,
+    left: -60,
+    right: -60,
+    bottom: 2,
+    height: 12,
     backgroundColor: Colors.surface,
-    overflow: 'hidden',
-    ...CARD_SHADOW,
+    borderTopWidth: Stroke.ink,
+    borderBottomWidth: Stroke.ink,
+    borderColor: Colors.outline,
   },
-  idStripe: { height: 10 },
-  idBody: { flexDirection: 'row', gap: 7, padding: Space.sm },
-  idPhoto: { width: 24, height: 32, borderRadius: 3, backgroundColor: Colors.line },
-  idLines: { flex: 1, gap: 5 },
-  idLock: { position: 'absolute', top: 6, left: 0, width: 128, height: 96 },
-  receipt: { position: 'absolute', top: 112, left: 236, width: 76, height: 98 },
-  receiptLines: { paddingVertical: 11, paddingHorizontal: 9, gap: 6 },
-  receiptTotal: { width: '55%', height: 8, borderRadius: 3, backgroundColor: Colors.text, alignSelf: 'flex-end' },
-  family: {
-    position: 'absolute',
-    top: 204,
-    left: 30,
-    width: 104,
-    height: 78,
-    borderRadius: Radius.sm - 4,
-    overflow: 'hidden',
-    ...CARD_SHADOW,
-  },
-  person: { position: 'absolute', bottom: -14, borderTopLeftRadius: 16, borderTopRightRadius: 16, borderRadius: 6 },
-  personA: { left: 18, width: 30, height: 44, backgroundColor: Art.people[0] },
-  personB: { left: 52, width: 34, height: 52, backgroundColor: Art.people[2] },
-  head: { position: 'absolute', borderRadius: Radius.pill },
-  headA: { bottom: 24, left: 24, width: 18, height: 18, backgroundColor: Art.people[1] },
-  headB: { bottom: 32, left: 59, width: 20, height: 20, backgroundColor: Art.people[3] },
-  strip: {
-    position: 'absolute',
-    top: 200,
-    left: 232,
-    width: 54,
-    height: 64,
-    borderRadius: Radius.xs,
-    overflow: 'hidden',
-    ...CARD_SHADOW,
-  },
-  pills: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 5, padding: Space.sm },
-  pill: { width: 15, height: 20, borderRadius: Radius.pill, backgroundColor: Colors.surface },
-  pillUsed: { backgroundColor: Colors.lineMedium },
+  hopper: { position: 'absolute', left: 0, bottom: 14 + 88 },
 
   // Photos
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm, paddingHorizontal: Space.xl },
-  tileCell: { width: (300 - 2 * Space.xl - 2 * Space.sm) / 3 },
-  tile: { height: 92, borderRadius: Radius.sm - 2, overflow: 'hidden' },
-  tileFlat: { backgroundColor: Colors.sunken, alignItems: 'center', justifyContent: 'center' },
-  tileFound: { backgroundColor: Colors.primarySoft, alignItems: 'center', justifyContent: 'center', overflow: 'visible' },
-  phone: {
-    width: 40,
-    height: 72,
-    borderRadius: 7,
-    borderWidth: 2,
-    borderColor: Colors.text,
-    backgroundColor: Colors.surface,
-  },
-  miniReceipt: { width: 48, height: 64 },
-  miniReceiptLines: { paddingVertical: 7, paddingHorizontal: 6, gap: 4 },
-  miniTotal: { width: '55%', height: 6, borderRadius: 3, backgroundColor: Colors.text, alignSelf: 'flex-end' },
+  print: { position: 'absolute', width: PRINT, padding: 5, paddingBottom: 12, backgroundColor: Colors.surface, borderRadius: 3 },
+  printFace: { height: PRINT - 12, alignItems: 'center', justifyContent: 'center' },
+  photosPin: { position: 'absolute', left: 178, top: 32 },
 
   // Papers
-  papersHalo: {
+  folderTab: { position: 'absolute', left: 22, top: 88, width: 104, height: 24, borderRadius: 7, backgroundColor: Paints.haldi.shade },
+  folderBack: { position: 'absolute', left: 22, right: 22, top: 102, bottom: 0, borderRadius: 7, backgroundColor: Paints.haldi.shade },
+  sheet: {
     position: 'absolute',
-    top: 0,
-    left: 60,
-    width: 180,
-    height: 180,
-    borderRadius: 90,
-    backgroundColor: Colors.sunken,
-  },
-  paper: { position: 'absolute', width: 96, height: 124 },
-  paperFront: { left: 102, top: 52 },
-  paperFace: {
-    flex: 1,
-    borderRadius: Radius.xs - 2,
+    top: 28,
+    width: 108,
+    height: 134,
+    padding: 13,
+    gap: 9,
     backgroundColor: Colors.surface,
-    padding: Space.md,
-    gap: 7,
-    ...CARD_SHADOW,
+    borderRadius: 3,
+    borderWidth: 1,
+    borderColor: Colors.line,
   },
-  paperFold: {
+  sheetHead: { width: '62%', height: 11, borderRadius: 3 },
+  sheetLine: { height: 6, borderRadius: 3, backgroundColor: Colors.line },
+  // Round the part of the paper that shows above the folder.
+  sheetRing: { bottom: 40 },
+  folderFront: {
     position: 'absolute',
-    top: 0,
-    right: 0,
-    width: 18,
-    height: 18,
-    borderBottomLeftRadius: 6,
-    backgroundColor: Colors.sunken,
+    left: 12,
+    right: 12,
+    top: 126,
+    bottom: 0,
+    borderRadius: 9,
+    backgroundColor: Paints.haldi.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  paperTotal: { width: '45%', height: 7, borderRadius: 3, backgroundColor: Colors.text, alignSelf: 'flex-end', marginTop: 2 },
+  folderLabel: { width: 96, height: 30, borderRadius: 4, backgroundColor: Colors.surface, borderWidth: Stroke.ink, borderColor: Colors.outline },
+  papersPin: { position: 'absolute', left: 172, top: -26 },
 });

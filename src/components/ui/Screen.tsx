@@ -1,16 +1,16 @@
 import React from 'react';
 import { StatusBar, StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../../theme';
+import { Colors, PlaceName, Places } from '../../theme';
 import { useScreenFocus } from '../../hooks/useScreenFocus';
 
-export type ScreenTone = 'canvas' | 'surface' | 'night';
+export type ScreenTone = 'canvas' | 'night' | PlaceName;
 
 export interface ScreenProps {
   children: React.ReactNode;
-  /** canvas (most screens), surface (white forms), night (photo viewer). */
+  /** canvas (most screens), night (photo viewer), or a place's paint (first run). */
   tone?: ScreenTone;
-  /** Pad for the status bar. Turn off when a photo should run under it. */
+  /** Pad for the status bar. Turn off under an Awning, which pads itself. */
   padTop?: boolean;
   /** Pad for the gesture bar. Off by default: the tab bar already does. */
   padBottom?: boolean;
@@ -18,11 +18,8 @@ export interface ScreenProps {
   testID?: string;
 }
 
-const BACKGROUND: Record<ScreenTone, string> = {
-  canvas: Colors.canvas,
-  surface: Colors.surface,
-  night: Colors.night,
-};
+const background = (tone: ScreenTone): string =>
+  tone === 'canvas' ? Colors.canvas : tone === 'night' ? Colors.night : Places[tone].bg;
 
 /**
  * The frame of every screen: background colour, safe-area padding and the
@@ -45,7 +42,7 @@ export const Screen: React.FC<ScreenProps> = ({
     <View
       style={[
         styles.root,
-        { backgroundColor: BACKGROUND[tone] },
+        { backgroundColor: background(tone) },
         padTop ? { paddingTop: insets.top } : null,
         padBottom ? { paddingBottom: insets.bottom } : null,
         style,

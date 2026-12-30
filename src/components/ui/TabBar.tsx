@@ -1,9 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Animated, Keyboard, LayoutChangeEvent, StyleSheet, View } from 'react-native';
-import { Colors, Elevation, Layout, Space, Spring, Touch } from '../../theme';
+import { Animated, Keyboard, StyleSheet, View } from 'react-native';
+import { Colors, Layout, PlaceName, Places, Radius, Space, Spring, Stroke, Touch } from '../../theme';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { AppText } from './AppText';
-import { BeamGradient } from './Beam';
 import { Icon } from './Icon';
 import { IconName } from './iconPaths';
 import { PressableScale } from './PressableScale';
@@ -12,6 +11,8 @@ export interface TabBarItem {
   key: string;
   label: string;
   icon: IconName;
+  /** Whose paint this tab wears when it's open. Default yellow (home). */
+  place?: PlaceName;
 }
 
 export interface TabBarProps {
@@ -19,7 +20,7 @@ export interface TabBarProps {
   items: ReadonlyArray<TabBarItem>;
   activeKey: string;
   onSelect: (key: string) => void;
-  /** The raised beam button in the middle. */
+  /** The raised orange button in the middle. */
   scanLabel: string;
   scanAccessibilityLabel?: string;
   onScan: () => void;
@@ -30,11 +31,41 @@ export interface TabBarProps {
   testID?: string;
 }
 
-const INDICATOR_WIDTH = 28;
+/** How far the open tab's block stands above the counter. */
+const RISE = 9;
+
+/** The painted block under the open tab. It springs up from behind the counter. */
+const TabBlock: React.FC<{ active: boolean; color: string; inset: number; testID?: string }> = ({ active, color, inset, testID }) => {
+  const reduceMotion = useReducedMotion();
+  const up = useRef(new Animated.Value(active ? 1 : 0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      up.setValue(active ? 1 : 0);
+      return;
+    }
+    const anim = Animated.spring(up, { toValue: active ? 1 : 0, ...(active ? Spring.drop : Spring.gentle), useNativeDriver: true });
+    anim.start();
+    return () => anim.stop();
+  }, [active, reduceMotion, up]);
+  const travel = Layout.tabBarHeight + RISE + inset + 12;
+  return (
+    <Animated.View
+      pointerEvents="none"
+      testID={testID}
+      style={[
+        styles.block,
+        { backgroundColor: color, bottom: -inset - 20 },
+        { transform: [{ translateY: up.interpolate({ inputRange: [0, 1], outputRange: [travel, 0] }) }] },
+      ]}
+    />
+  );
+};
 
 /**
- * The bottom tab bar. Labels always show (icons alone confuse first-time
- * users). The active tab gets a short beam mark that slides between tabs.
+ * The bottom bar is the shop's counter: an ink line with everything on it.
+ * The open tab is a block in its place's paint, so home is always yellow and
+ * papers are always blue. Labels always show (icons alone confuse first-time
+ * users).
  */
 export const TabBar: React.FC<TabBarProps> = ({
   items,
@@ -47,16 +78,8 @@ export const TabBar: React.FC<TabBarProps> = ({
   hideOnKeyboard = true,
   testID = 'tab-bar',
 }) => {
-  const reduceMotion = useReducedMotion();
-  const [width, setWidth] = useState(0);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const half = Math.ceil(items.length / 2);
-  const slots = items.length + 1;
-  const activeIndex = items.findIndex(i => i.key === activeKey);
-  const slotIndex = activeIndex < 0 ? -1 : activeIndex < half ? activeIndex : activeIndex + 1;
-  const slotWidth = width / slots;
-  const x = useRef(new Animated.Value(0)).current;
-  const placed = useRef(false);
 
   useEffect(() => {
     if (!hideOnKeyboard) {
@@ -70,80 +93,58 @@ export const TabBar: React.FC<TabBarProps> = ({
     };
   }, [hideOnKeyboard]);
 
-  useEffect(() => {
-    if (width === 0 || slotIndex < 0) {
-      return;
-    }
-    const to = slotIndex * slotWidth + (slotWidth - INDICATOR_WIDTH) / 2;
-    if (reduceMotion || !placed.current) {
-      placed.current = true;
-      x.setValue(to);
-      return;
-    }
-    Animated.spring(x, { toValue: to, ...Spring.gentle, useNativeDriver: true }).start();
-  }, [reduceMotion, slotIndex, slotWidth, width, x]);
-
   if (keyboardOpen) {
     return null;
   }
 
   const renderTab = (item: TabBarItem) => {
     const active = item.key === activeKey;
-    const color = active ? Colors.primary : Colors.textSecondary;
     return (
-      <PressableScale
-        key={item.key}
-        onPress={() => onSelect(item.key)}
-        pressedScale={0.94}
-        accessibilityRole="tab"
-        accessibilityLabel={item.label}
-        accessibilityState={{ selected: active }}
-        style={styles.tab}
-        testID={`${testID}-${item.key}`}
-      >
-        <Icon name={item.icon} size={26} color={color} strokeWidth={active ? 2.25 : 1.9} />
-        <AppText variant={active ? 'labelStrong' : 'label'} color={color} numberOfLines={1} maxFontSizeMultiplier={1.3}>
-          {item.label}
-        </AppText>
-      </PressableScale>
+      <View key={item.key} style={styles.slot}>
+        <TabBlock
+          active={active}
+          color={Places[item.place ?? 'home'].bg}
+          inset={bottomInset}
+          testID={active ? `${testID}-indicator` : undefined}
+        />
+        <PressableScale
+          onPress={() => onSelect(item.key)}
+          pressedScale={0.9}
+          accessibilityRole="tab"
+          accessibilityLabel={item.label}
+          accessibilityState={{ selected: active }}
+          style={styles.tab}
+          testID={`${testID}-${item.key}`}
+        >
+          <Icon name={item.icon} size={28} strokeWidth={2.2} filled={active} fillColor={Colors.surface} />
+          <AppText variant={active ? 'labelStrong' : 'label'} numberOfLines={1} maxFontSizeMultiplier={1.25}>
+            {item.label}
+          </AppText>
+        </PressableScale>
+      </View>
     );
   };
 
   return (
-    <View
-      style={[styles.bar, { paddingBottom: bottomInset }]}
-      accessibilityRole="tablist"
-      testID={testID}
-      onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}
-    >
-      {width > 0 && slotIndex >= 0 ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.indicator, { transform: [{ translateX: x }] }]}
-          testID={`${testID}-indicator`}
-        >
-          <BeamGradient horizontal style={StyleSheet.absoluteFill} />
-        </Animated.View>
-      ) : null}
+    <View style={[styles.bar, { paddingBottom: bottomInset }]} accessibilityRole="tablist" testID={testID}>
       <View style={styles.row}>
         {items.slice(0, half).map(renderTab)}
-        <View style={styles.tab}>
-          <PressableScale
-            onPress={onScan}
-            pressedScale={0.92}
-            accessibilityRole="button"
-            accessibilityLabel={scanAccessibilityLabel ?? scanLabel}
-            style={styles.fab}
-            testID={`${testID}-scan`}
-          >
-            <View style={styles.fabInner}>
-              <BeamGradient style={StyleSheet.absoluteFill} />
-              <Icon name="scan" size={28} color={Colors.onPrimary} strokeWidth={2.25} />
-            </View>
-          </PressableScale>
-          <AppText variant="label" color="textSecondary" numberOfLines={1} maxFontSizeMultiplier={1.3}>
-            {scanLabel}
-          </AppText>
+        <View style={styles.slot}>
+          <View style={styles.tab}>
+            <PressableScale
+              onPress={onScan}
+              pressedScale={0.9}
+              accessibilityRole="button"
+              accessibilityLabel={scanAccessibilityLabel ?? scanLabel}
+              style={styles.fab}
+              testID={`${testID}-scan`}
+            >
+              <Icon name="scan" size={32} strokeWidth={2.4} />
+            </PressableScale>
+            <AppText variant="label" numberOfLines={1} maxFontSizeMultiplier={1.25}>
+              {scanLabel}
+            </AppText>
+          </View>
         </View>
         {items.slice(half).map(renderTab)}
       </View>
@@ -152,46 +153,34 @@ export const TabBar: React.FC<TabBarProps> = ({
 };
 
 const styles = StyleSheet.create({
-  bar: {
-    backgroundColor: Colors.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: Colors.line,
-  },
-  row: { flexDirection: 'row', minHeight: Layout.tabBarHeight, alignItems: 'stretch' },
+  bar: { backgroundColor: Colors.surface, borderTopWidth: Stroke.ink, borderTopColor: Colors.outline },
+  row: { flexDirection: 'row', minHeight: Layout.tabBarHeight, alignItems: 'stretch', paddingHorizontal: Space.xs },
+  slot: { flex: 1 },
   tab: {
     flex: 1,
     minHeight: Touch.comfortable,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-end',
     gap: Space.xxs,
-    paddingTop: Space.sm,
-    paddingBottom: Space.xs,
+    paddingBottom: Space.sm + 1,
   },
-  indicator: {
+  block: {
     position: 'absolute',
-    top: 0,
-    left: 0,
-    width: INDICATOR_WIDTH,
-    height: 4,
-    borderBottomLeftRadius: 4,
-    borderBottomRightRadius: 4,
-    overflow: 'hidden',
+    top: -RISE,
+    left: Space.xxs,
+    right: Space.xxs,
+    borderTopLeftRadius: Radius.sm,
+    borderTopRightRadius: Radius.sm,
   },
-  // The shadow sits on the outer ring; only the inner circle clips the beam.
   fab: {
-    width: Touch.fab + 8,
-    height: Touch.fab + 8,
-    borderRadius: (Touch.fab + 8) / 2,
-    marginTop: -Space.xxl - 4,
-    padding: 4,
-    backgroundColor: Colors.surface,
-    ...Elevation.glow,
-  },
-  fabInner: {
-    flex: 1,
+    width: Touch.fab,
+    height: Touch.fab,
     borderRadius: Touch.fab / 2,
+    marginTop: -Space.xxl,
+    backgroundColor: Places.scan.bg,
+    borderWidth: Stroke.ink,
+    borderColor: Colors.outline,
     alignItems: 'center',
     justifyContent: 'center',
-    overflow: 'hidden',
   },
 });

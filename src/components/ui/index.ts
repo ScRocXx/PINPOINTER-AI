@@ -3,18 +3,18 @@
  * see README.md in this folder for when to use which.
  */
 export * from './AppText';
-export * from './Beam';
+export * from './Awning';
 export * from './Button';
 export * from './Card';
 export * from './Chip';
-export * from './CollectionCard';
 export * from './EmptyState';
 export * from './Headers';
 export * from './HighlightedText';
 export * from './Icon';
 export * from './IconButton';
 export * from './iconPaths';
-export * from './LockOnCorners';
+export * from './PenRing';
+export * from './Pin';
 export * from './PinMark';
 export * from './PressableScale';
 export * from './Progress';

@@ -1,6 +1,6 @@
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { Colors, Elevation, Radius, Space, Touch } from '../../theme';
+import { Colors, Elevation, Radius, Space, Stroke, Touch } from '../../theme';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
 import { IconName } from './iconPaths';
@@ -14,24 +14,27 @@ export interface CardProps {
   accessibilityHint?: string;
   /** No padding, for cards that start with a photo. */
   flush?: boolean;
-  /** raised for floating cards; rest (default) for cards in a list. */
-  elevation?: 'rest' | 'raised';
+  /** raised for cards that float over the page; none (default) lies on it. */
+  elevation?: 'none' | 'raised';
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
-/** A white card with a hairline border. Tappable when given `onPress`. */
+/**
+ * A slip of plain paper: warm grey, no border, no shadow. Raised cards are
+ * white with an ink outline. Tappable when given `onPress`.
+ */
 export const Card: React.FC<CardProps> = ({
   children,
   onPress,
   accessibilityLabel,
   accessibilityHint,
   flush,
-  elevation = 'rest',
+  elevation = 'none',
   style,
   testID,
 }) => {
-  const cardStyle = [styles.card, Elevation[elevation], flush ? null : styles.padded, style];
+  const cardStyle = [styles.card, elevation === 'raised' ? styles.raised : null, flush ? null : styles.padded, style];
   if (!onPress) {
     return (
       <View style={cardStyle} testID={testID}>
@@ -56,9 +59,10 @@ export const Card: React.FC<CardProps> = ({
 export interface ListRowProps {
   title: string;
   subtitle?: string;
-  /** An icon in a soft tile on the left. */
+  /** An icon on a square of paint on the left. */
   icon?: IconName;
-  iconTint?: { bg: string; ink: string };
+  /** The paint behind the icon. Default white. */
+  iconPaint?: string;
   /** Anything on the left instead of the icon (a thumbnail). */
   leading?: React.ReactNode;
   /** Anything on the right instead of the chevron (a switch, a tag). */
@@ -74,12 +78,12 @@ export interface ListRowProps {
   testID?: string;
 }
 
-/** One line in a list or a settings group. At least 64dp tall. */
+/** One line in a list or a settings group. At least 68dp tall. */
 export const ListRow: React.FC<ListRowProps> = ({
   title,
   subtitle,
   icon,
-  iconTint,
+  iconPaint = Colors.surface,
   leading,
   trailing,
   chevron,
@@ -91,13 +95,12 @@ export const ListRow: React.FC<ListRowProps> = ({
   testID,
 }) => {
   const showChevron = chevron ?? (!!onPress && !trailing);
-  const tint = iconTint ?? { bg: Colors.sunken, ink: danger ? Colors.danger : Colors.text };
   const body = (
     <>
       {leading ??
         (icon ? (
-          <View style={[styles.iconTile, { backgroundColor: tint.bg }]}>
-            <Icon name={icon} size={24} color={tint.ink} strokeWidth={2} />
+          <View style={[styles.iconTile, { backgroundColor: iconPaint }]}>
+            <Icon name={icon} size={26} color={danger ? Colors.danger : Colors.text} />
           </View>
         ) : null)}
       <View style={styles.text}>
@@ -111,7 +114,7 @@ export const ListRow: React.FC<ListRowProps> = ({
         ) : null}
       </View>
       {trailing}
-      {showChevron ? <Icon name="chevronRight" size={22} color={Colors.textMuted} strokeWidth={2} /> : null}
+      {showChevron ? <Icon name="chevronRight" size={24} /> : null}
     </>
   );
   const rowStyle = [styles.row, last ? null : styles.divider, style];
@@ -139,11 +142,15 @@ export const ListRow: React.FC<ListRowProps> = ({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Colors.surface,
+    backgroundColor: Colors.sunken,
     borderRadius: Radius.md,
-    borderWidth: 1,
-    borderColor: Colors.line,
     overflow: 'hidden',
+  },
+  raised: {
+    backgroundColor: Colors.surface,
+    borderWidth: Stroke.ink,
+    borderColor: Colors.outline,
+    ...Elevation.raised,
   },
   padded: { padding: Space.lg },
   row: {
@@ -153,13 +160,12 @@ const styles = StyleSheet.create({
     gap: Space.md,
     paddingVertical: Space.md,
     paddingHorizontal: Space.lg,
-    backgroundColor: Colors.surface,
   },
-  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: Colors.line },
+  divider: { borderBottomWidth: Stroke.chip, borderBottomColor: Colors.line },
   iconTile: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.xs + 2,
+    width: 48,
+    height: 48,
+    borderRadius: Radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },

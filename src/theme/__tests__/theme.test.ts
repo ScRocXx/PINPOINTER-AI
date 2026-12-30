@@ -1,7 +1,7 @@
-import { Beam, Colors, Tints } from '../colors';
+import { Colors, Paints, Places, Tints } from '../colors';
 import { Duration, motionDuration, Stagger, staggerDelay } from '../motion';
 import { Elevation, Touch } from '../tokens';
-import { MAX_FONT_SCALE, Type } from '../typography';
+import { isSignVariant, MAX_FONT_SCALE, MAX_SIGN_SCALE, SIGN_MIN_SIZE, Type, TypeVariant } from '../typography';
 
 /** WCAG relative luminance of a #RRGGBB colour. */
 const luminance = (hex: string): number => {
@@ -19,52 +19,50 @@ const contrast = (a: string, b: string): number => {
 
 describe('colours', () => {
   const textPairs: Array<[string, string, string]> = [
-    ['text on surface', Colors.text, Colors.surface],
     ['text on canvas', Colors.text, Colors.canvas],
+    ['text on sunken', Colors.text, Colors.sunken],
     ['textSecondary on canvas', Colors.textSecondary, Colors.canvas],
-    ['textMuted on surface', Colors.textMuted, Colors.surface],
+    ['textSecondary on sunken', Colors.textSecondary, Colors.sunken],
     ['textMuted on canvas', Colors.textMuted, Colors.canvas],
     ['textMuted on sunken', Colors.textMuted, Colors.sunken],
     ['onPrimary on primary', Colors.onPrimary, Colors.primary],
-    ['onPrimary on primaryPressed', Colors.onPrimary, Colors.primaryPressed],
-    ['onPrimarySoft on primarySoft', Colors.onPrimarySoft, Colors.primarySoft],
-    ['found on surface', Colors.found, Colors.surface],
-    ['found on canvas', Colors.found, Colors.canvas],
-    ['foundInk on foundSoft', Colors.foundInk, Colors.foundSoft],
-    ['important on surface', Colors.important, Colors.surface],
-    ['importantInk on importantSoft', Colors.importantInk, Colors.importantSoft],
-    ['success on surface', Colors.success, Colors.surface],
-    ['danger on surface', Colors.danger, Colors.surface],
+    ['text on primarySoft', Colors.text, Colors.primarySoft],
+    ['onFind on find', Colors.onFind, Colors.find],
+    ['text on marker', Colors.text, Colors.marker],
+    ['success on canvas', Colors.success, Colors.canvas],
+    ['danger on canvas', Colors.danger, Colors.canvas],
+    ['danger on sunken', Colors.danger, Colors.sunken],
     ['onPrimary on danger', Colors.onPrimary, Colors.danger],
     ['onNight on night', Colors.onNight, Colors.night],
     ['onNightMuted on night', Colors.onNightMuted, Colors.night],
-    // Home's wash: the greeting and title sit on the beam's two soft colours.
-    ['text on foundSoft', Colors.text, Colors.foundSoft],
-    ['text on primarySoft', Colors.text, Colors.primarySoft],
-    ['textSecondary on foundSoft', Colors.textSecondary, Colors.foundSoft],
-    ['textSecondary on primarySoft', Colors.textSecondary, Colors.primarySoft],
   ];
 
   it.each(textPairs)('%s passes 4.5:1', (_name, fg, bg) => {
     expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it.each(Object.entries(Tints))('tile tint %s passes 4.5:1', (_name, tint) => {
-    expect(contrast(tint.ink, tint.bg)).toBeGreaterThanOrEqual(4.5);
+  // Words on paint are always ink, and must be very easy to read.
+  it.each(Object.entries(Paints))('ink on %s paint passes 7:1 (AAA)', (_name, paint) => {
+    expect(paint.ink).toBe(Colors.text);
+    expect(contrast(paint.ink, paint.bg)).toBeGreaterThanOrEqual(7);
+  });
+
+  it('every place has its own paint', () => {
+    const paints = Object.values(Places).map(p => p.bg);
+    expect(new Set(paints).size).toBe(paints.length);
+  });
+
+  it('the six boxes on Home all look different', () => {
+    const boxes = [Tints.id, Tints.bill, Tints.medicine, Tints.bank, Tints.screenshot, Tints.family].map(t => t.bg);
+    expect(new Set(boxes).size).toBe(6);
   });
 
   it('field borders are visible (3:1 on white)', () => {
     expect(contrast(Colors.lineStrong, Colors.surface)).toBeGreaterThanOrEqual(3);
   });
 
-  it('white icons pass 3:1 on every beam stop', () => {
-    Beam.colors.forEach(stop => expect(contrast(Colors.onPrimary, stop)).toBeGreaterThanOrEqual(3));
-  });
-
-  it('the beam runs cyan to violet with matching stops', () => {
-    expect(Beam.colors).toHaveLength(Beam.locations.length);
-    expect(Beam.locations[0]).toBe(0);
-    expect(Beam.locations[Beam.locations.length - 1]).toBe(1);
+  it('the red pen shows on the page and on the yellow awning (3:1)', () => {
+    [Colors.canvas, Places.home.bg].forEach(bg => expect(contrast(Colors.find, bg)).toBeGreaterThanOrEqual(3));
   });
 });
 
@@ -79,12 +77,17 @@ describe('type scale', () => {
     expect(Type.body.lineHeight / Type.body.fontSize).toBeGreaterThanOrEqual(1.4);
   });
 
-  it('never sets fontWeight next to a Mukta family', () => {
+  it('the signboard face is never set small', () => {
+    (Object.keys(Type) as TypeVariant[]).filter(isSignVariant).forEach(v => expect(Type[v].fontSize).toBeGreaterThanOrEqual(SIGN_MIN_SIZE));
+  });
+
+  it('never sets fontWeight next to a font family', () => {
     Object.values(Type).forEach(style => expect(style).not.toHaveProperty('fontWeight'));
   });
 
   it('caps font scaling at 1.5x', () => {
     expect(MAX_FONT_SCALE).toBe(1.5);
+    expect(MAX_SIGN_SCALE).toBeLessThan(MAX_FONT_SCALE);
   });
 });
 
@@ -94,11 +97,9 @@ describe('tokens and motion', () => {
     expect(Touch.comfortable).toBeGreaterThanOrEqual(56);
   });
 
-  it('shadows are boxShadow strings', () => {
+  it('only floating things have a shadow', () => {
     expect(Elevation.none).toEqual({});
-    ['rest', 'raised', 'glow'].forEach(k =>
-      expect(typeof Elevation[k as keyof typeof Elevation].boxShadow).toBe('string'),
-    );
+    expect(typeof Elevation.raised.boxShadow).toBe('string');
   });
 
   it('motionDuration turns animations off with Reduce Motion', () => {
@@ -106,7 +107,7 @@ describe('tokens and motion', () => {
     expect(motionDuration(Duration.base, true)).toBe(0);
   });
 
-  it('staggerDelay steps 40ms and stops after 8 items', () => {
+  it('staggerDelay steps evenly and stops after 8 items', () => {
     expect(staggerDelay(0)).toBe(0);
     expect(staggerDelay(1)).toBe(Stagger.step);
     expect(staggerDelay(3)).toBe(3 * Stagger.step);

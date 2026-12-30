@@ -15,7 +15,7 @@ import {
   Sheet,
   Tag,
 } from '../components/ui';
-import { Colors, GUTTER, Radius, Space, Tints } from '../theme';
+import { Colors, GUTTER, Layout, Paints, Radius, Space } from '../theme';
 import { useStrings } from '../i18n';
 import { RootStackParamList } from '../navigation/types';
 import { usePdfPlaces } from '../hooks/usePdfPlaces';
@@ -56,21 +56,22 @@ export const PdfFoldersScreen: React.FC = () => {
   const status = (
     <Tag
       label={t(places.standard ? 'folders.looking' : 'folders.needsPermission')}
-      tone={places.standard ? 'found' : 'neutral'}
+      tone={places.standard ? 'id' : 'important'}
       icon={places.standard ? 'check' : 'lock'}
+      style={styles.status}
     />
   );
 
   return (
-    <Screen testID="folders-screen">
+    <Screen testID="folders-screen" padTop={false}>
+      <ScreenHeader
+        place="papers"
+        title={t('papers.whereLooks')}
+        subtitle={t('folders.subtitle')}
+        onBack={() => navigation.goBack()}
+        size="compact"
+      />
       <ScrollView contentContainerStyle={styles.content}>
-        <ScreenHeader
-          title={t('papers.whereLooks')}
-          subtitle={t('folders.subtitle')}
-          onBack={() => navigation.goBack()}
-          size="compact"
-        />
-
         {showStandard ? (
           <>
             <SectionHeader title={t('folders.onPhone')} />
@@ -81,8 +82,8 @@ export const PdfFoldersScreen: React.FC = () => {
             {allowIsMain ? (
               <Card style={[styles.gutter, styles.allow]} testID="folders-allow-card">
                 <View style={styles.allowRow}>
-                  <View style={[styles.badge, { backgroundColor: Colors.primarySoft }]}>
-                    <Icon name="lock" size={24} color={Colors.primary} strokeWidth={2} />
+                  <View style={[styles.badge, { backgroundColor: Paints.haldi.bg }]}>
+                    <Icon name="lock" size={26} />
                   </View>
                   <View style={styles.flex}>
                     <AppText variant="bodyStrong">{t('folders.allowTitle')}</AppText>
@@ -112,7 +113,7 @@ export const PdfFoldersScreen: React.FC = () => {
                   <Reveal key={folder.uri} index={i}>
                     <ListRow
                       icon="folder"
-                      iconTint={Tints.bank}
+                      iconPaint={Paints.neel.bg}
                       title={folder.name}
                       subtitle={t('folders.chosenHint')}
                       last={i === places.folders.length - 1}
@@ -168,8 +169,8 @@ export const PdfFoldersScreen: React.FC = () => {
             <SectionHeader title={t('folders.shareTitle')} />
             <Card style={styles.gutter}>
               <View style={styles.allowRow}>
-                <View style={[styles.badge, { backgroundColor: Colors.sunken }]}>
-                  <Icon name="share" size={24} color={Colors.text} strokeWidth={2} />
+                <View style={[styles.badge, { backgroundColor: Colors.surface }]}>
+                  <Icon name="share" size={26} />
                 </View>
                 <AppText variant="body" color="textSecondary" style={styles.flex}>
                   {t('papers.shareTip')}
@@ -180,7 +181,7 @@ export const PdfFoldersScreen: React.FC = () => {
         ) : null}
 
         <View style={styles.privacy}>
-          <Icon name="shield" size={22} color={Colors.found} strokeWidth={2} />
+          <Icon name="lock" size={24} />
           <AppText variant="small" color="textSecondary" style={styles.flex}>
             {t('folders.private')}
           </AppText>
@@ -218,15 +219,16 @@ export const PdfFoldersScreen: React.FC = () => {
 };
 
 const styles = StyleSheet.create({
-  content: { paddingBottom: Space.huge },
+  content: { paddingTop: Layout.scallop, paddingBottom: Space.huge },
   flex: { flex: 1 },
   gutter: { marginHorizontal: GUTTER, marginBottom: Space.md },
+  status: { alignSelf: 'center' },
   allow: { gap: Space.lg },
   allowRow: { flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
   badge: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.xs + 2,
+    width: 48,
+    height: 48,
+    borderRadius: Radius.sm,
     alignItems: 'center',
     justifyContent: 'center',
   },

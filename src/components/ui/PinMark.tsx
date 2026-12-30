@@ -1,47 +1,33 @@
 import React from 'react';
-import Svg, { Circle, Defs, G, LinearGradient, Path, Stop } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
 import { Colors } from '../../theme';
-
-const PIN = 'M15 0C6.7 0 0 6.7 0 15c0 11 15 27 15 27s15-16 15-27C30 6.7 23.3 0 15 0z';
+import { PIN_BODY, PIN_EYE, PIN_SHADE } from './Pin';
 
 export interface PinMarkProps {
+  /** Height in dp. */
   size?: number;
-  /** The colour behind the mark, used for the thin gap between the pins. */
-  background?: string;
   accessibilityLabel?: string;
 }
 
 /**
- * The Pinpointer mark: two overlapping pins, cyan in front of violet.
- * (Refined from the original logo; see the design concept.)
+ * The Pinpointer mark: the red pin with its eye looking a little to the
+ * side. A still picture, for the name plate, Settings and small sizes; use
+ * `Pin` where it should be alive.
  */
-export const PinMark: React.FC<PinMarkProps> = ({ size = 32, background = Colors.canvas, accessibilityLabel }) => (
+export const PinMark: React.FC<PinMarkProps> = ({ size = 32, accessibilityLabel }) => (
   <Svg
-    width={size}
+    width={(size * 64) / 84}
     height={size}
-    viewBox="0 0 64 64"
+    viewBox="0 0 64 84"
     testID="pin-mark"
     accessible={!!accessibilityLabel}
     accessibilityLabel={accessibilityLabel}
     importantForAccessibility={accessibilityLabel ? 'yes' : 'no-hide-descendants'}
   >
-    <Defs>
-      <LinearGradient id="pinFront" x1="0" y1="0" x2="0" y2="1">
-        <Stop offset="0" stopColor="#1DB9CC" />
-        <Stop offset="1" stopColor="#0E97AD" />
-      </LinearGradient>
-      <LinearGradient id="pinBack" x1="0" y1="0" x2="0" y2="1">
-        <Stop offset="0" stopColor="#7B5DF6" />
-        <Stop offset="1" stopColor="#5A3FE0" />
-      </LinearGradient>
-    </Defs>
-    <G transform="translate(27 17)">
-      <Path d={PIN} fill="url(#pinBack)" />
-      <Circle cx={15} cy={15} r={5.2} fill="#FFFFFF" opacity={0.85} />
-    </G>
-    <G transform="translate(7 5)">
-      <Path d={PIN} fill="url(#pinFront)" stroke={background} strokeWidth={2.5} />
-      <Circle cx={15} cy={15} r={5.6} fill="#FFFFFF" />
-    </G>
+    <Path d={PIN_BODY} fill={Colors.find} />
+    <Path d={PIN_SHADE} fill={Colors.findDeep} />
+    <Circle cx={PIN_EYE.x} cy={PIN_EYE.y} r={PIN_EYE.r} fill={Colors.surface} />
+    <Circle cx={PIN_EYE.x + 4} cy={PIN_EYE.y + 3} r={9} fill={Colors.text} />
+    <Circle cx={PIN_EYE.x + 7.5} cy={PIN_EYE.y - 0.5} r={2.6} fill={Colors.surface} />
   </Svg>
 );

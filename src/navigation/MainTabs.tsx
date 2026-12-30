@@ -21,7 +21,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { IconName, TabBar } from '../components/ui';
 import { StringKey, useStrings } from '../i18n';
-import { Colors } from '../theme';
+import { Colors, PlaceName } from '../theme';
 
 /**
  * Pinpointer's own bottom-tab navigator, built on React Navigation's
@@ -37,6 +37,8 @@ export type MainTabNavigationOptions = {
   /** Words under the tab icon, looked up in the strings list. */
   tabLabelKey?: StringKey;
   tabIcon?: IconName;
+  /** Whose paint the tab wears while it's open. */
+  tabPlace?: PlaceName;
   /** Hide the bar while this screen needs the whole height. */
   tabBarHidden?: boolean;
 };
@@ -110,6 +112,7 @@ export const MainTabBar: React.FC<MainTabBarProps> = ({ state, descriptors, navi
       key: route.key,
       label: options.tabLabelKey ? t(options.tabLabelKey) : route.name,
       icon: options.tabIcon ?? 'home',
+      place: options.tabPlace,
     };
   });
 

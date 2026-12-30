@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText, Button, Icon, IconName, ProgressBar, Sheet } from './ui';
 import { StringKey, useStrings } from '../i18n';
-import { Colors, Radius, Space } from '../theme';
+import { Colors, Paints, Radius, Space } from '../theme';
 
 /** ready: works; loading: being loaded now; off: failed to load; missing: not in this build; checking: looking. */
 export type HelperState = 'ready' | 'loading' | 'off' | 'missing' | 'checking';
@@ -31,7 +31,7 @@ const HelperRow: React.FC<HelperRowProps> = ({ icon, title, body, state, testID 
   return (
     <View style={styles.row} testID={testID} accessible accessibilityLabel={`${title}. ${t(status.key)}. ${body}`}>
       <View style={[styles.tile, ready ? styles.tileReady : styles.tileIdle]}>
-        <Icon name={icon} size={24} color={ready ? Colors.onPrimarySoft : Colors.text} strokeWidth={2} />
+        <Icon name={icon} size={28} />
       </View>
       <View style={styles.rowText}>
         <AppText variant="bodyStrong">{title}</AppText>
@@ -39,7 +39,7 @@ const HelperRow: React.FC<HelperRowProps> = ({ icon, title, body, state, testID 
           {body}
         </AppText>
         <View style={styles.status}>
-          <Icon name={status.icon} size={18} color={status.color} strokeWidth={2.25} />
+          <Icon name={status.icon} size={18} color={status.color} strokeWidth={2.6} />
           <AppText variant="labelStrong" color={status.color} style={styles.flex} testID={`${testID}-status`}>
             {t(status.key)}
           </AppText>
@@ -72,8 +72,8 @@ export const ModelSheetView: React.FC<ModelSheetViewProps> = ({ visible, voice, 
         <HelperRow icon="photos" title={t('models.photo')} body={t('models.photoBody')} state={photo} testID="model-photo" />
       </View>
       <View style={styles.privacy}>
-        <Icon name="shield" size={20} color={Colors.found} strokeWidth={2} />
-        <AppText variant="label" color="found" style={styles.flex}>
+        <Icon name="lock" size={22} />
+        <AppText variant="label" style={styles.flex}>
           {t('onboarding.private')}
         </AppText>
       </View>
@@ -90,8 +90,8 @@ const styles = StyleSheet.create({
   intro: { marginBottom: Space.lg },
   rows: { gap: Space.xl, marginBottom: Space.xl },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.lg },
-  tile: { width: 48, height: 48, borderRadius: Radius.sm - 2, alignItems: 'center', justifyContent: 'center' },
-  tileReady: { backgroundColor: Colors.primarySoft },
+  tile: { width: 56, height: 56, borderRadius: Radius.sm, alignItems: 'center', justifyContent: 'center' },
+  tileReady: { backgroundColor: Paints.haldi.bg },
   tileIdle: { backgroundColor: Colors.sunken },
   rowText: { flex: 1, gap: Space.xxs },
   status: { flexDirection: 'row', alignItems: 'center', gap: Space.xs, marginTop: Space.xs },

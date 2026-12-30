@@ -5,9 +5,9 @@ import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 export interface RevealProps {
   children: React.ReactNode;
-  /** Position in a list: each item waits 40ms more (first 8 only). */
+  /** Position in a list: each item waits a little more (first 8 only). */
   index?: number;
-  /** How far it rises, in dp. Default 12. */
+  /** How far it rises, in dp. Default 18. */
   distance?: number;
   /** Change this to play the entrance again (e.g. a new query). */
   playKey?: string | number;
@@ -19,7 +19,7 @@ export interface RevealProps {
  * Results and cards rise into place one after another, so the eye follows
  * the order. Items past the eighth appear at once; Reduce Motion skips it.
  */
-export const Reveal: React.FC<RevealProps> = ({ children, index = 0, distance = 12, playKey, style, testID }) => {
+export const Reveal: React.FC<RevealProps> = ({ children, index = 0, distance = 18, playKey, style, testID }) => {
   const reduceMotion = useReducedMotion();
   const animate = !reduceMotion && index < Stagger.max;
   const progress = useRef(new Animated.Value(animate ? 0 : 1)).current;

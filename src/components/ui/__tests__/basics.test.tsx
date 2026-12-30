@@ -1,14 +1,16 @@
 import React from 'react';
 import { Text } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { AppText } from '../AppText';
 import { Icon } from '../Icon';
 import { ICON_PATHS } from '../iconPaths';
 import { PinMark } from '../PinMark';
 import { PressableScale } from '../PressableScale';
-import { BeamGradient, BeamRing } from '../Beam';
-import { LockOnCorners } from '../LockOnCorners';
-import { Colors, MAX_FONT_SCALE, Type } from '../../../theme';
+import { Awning, scallops } from '../Awning';
+import { penLoop, PenRing } from '../PenRing';
+import { Pin, PinMood } from '../Pin';
+import { Colors, MAX_FONT_SCALE, MAX_SIGN_SCALE, Type } from '../../../theme';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 jest.mock('react-native-svg', () => require('./svgMock').default);
 
@@ -21,7 +23,13 @@ describe('AppText', () => {
     );
     const el = screen.getByText('Hello');
     expect(el).toHaveStyle({ fontSize: Type.title.fontSize, color: Colors.primary });
-    expect(el.props.maxFontSizeMultiplier).toBe(MAX_FONT_SCALE);
+    // Signboard text is already big, so it grows less than reading text.
+    expect(el.props.maxFontSizeMultiplier).toBe(MAX_SIGN_SCALE);
+  });
+
+  it('lets reading text grow with the phone’s setting', async () => {
+    await render(<AppText>Words</AppText>);
+    expect(screen.getByText('Words').props.maxFontSizeMultiplier).toBe(MAX_FONT_SCALE);
   });
 
   it('accepts raw colours and alignment', async () => {
@@ -101,44 +109,87 @@ describe('PressableScale', () => {
   });
 });
 
-describe('Beam', () => {
-  it('fills with the beam colours', async () => {
-    await render(<BeamGradient testID="fill" />);
-    expect(screen.getByTestId('fill').props.colors).toHaveLength(3);
+describe('Pin', () => {
+  const MOODS: PinMood[] = ['idle', 'listening', 'thinking', 'found', 'puzzled', 'still'];
+
+  it.each(MOODS)('%s: draws, stays silent for TalkBack and takes no touches', async mood => {
+    const { unmount } = await render(<Pin mood={mood} shadow testID="keeper" />);
+    const el = screen.getByTestId('keeper', { includeHiddenElements: true });
+    expect(el.props.pointerEvents).toBe('none');
+    await unmount();
   });
 
-  it('runs horizontally when asked', async () => {
-    await render(<BeamGradient horizontal testID="h" />);
-    expect(screen.getByTestId('h').props.start).toEqual({ x: 0, y: 0.5 });
+  it('stops glancing by itself, so an idle screen costs nothing', async () => {
+    jest.useFakeTimers();
+    await render(<Pin mood="idle" />);
+    const glances = () => (setTimeout as unknown as jest.Mock).mock.calls.filter(([, ms]) => ms === 1500).length;
+    jest.spyOn(global, 'setTimeout');
+    await act(async () => {
+      jest.advanceTimersByTime(20000);
+    });
+    const seen = glances();
+    expect(seen).toBeGreaterThan(2);
+    await act(async () => {
+      jest.advanceTimersByTime(60000);
+    });
+    expect(glances()).toBe(seen);
+    jest.restoreAllMocks();
+    jest.useRealTimers();
   });
 
-  it('puts a ring around its child', async () => {
-    const { rerender } = await render(
-      <BeamRing active={false} radius={16} testID="field">
-        <Text>child</Text>
-      </BeamRing>,
-    );
-    expect(screen.getByTestId('field-ring')).toBeTruthy();
-    expect(screen.getByText('child')).toBeTruthy();
-    await rerender(
-      <BeamRing active radius={16} testID="field">
-        <Text>child</Text>
-      </BeamRing>,
-    );
-    expect(screen.getByTestId('field-ring')).toBeTruthy();
+  it('can be poked for fun without being a button to TalkBack', async () => {
+    await render(<Pin playful testID="keeper" />);
+    const el = screen.getByTestId('keeper', { includeHiddenElements: true });
+    expect(el.props.importantForAccessibility).toBe('no-hide-descendants');
+    await fireEvent.press(el);
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });
 
-describe('LockOnCorners', () => {
-  it('renders four corners and never takes touches', async () => {
-    await render(<LockOnCorners searching />);
-    const el = screen.getByTestId('lock-on-corners');
-    expect(el.props.pointerEvents).toBe('none');
-    expect(el.children).toHaveLength(4);
+describe('PenRing', () => {
+  it('goes a little more than once around the thing, and a bit outside it', () => {
+    const { d, length } = penLoop(100, 40);
+    expect(d.startsWith('M')).toBe(true);
+    expect(d).not.toMatch(/NaN|Infinity/);
+    // An ellipse 100 x 40 is about 230 round.
+    expect(length).toBeGreaterThan(230);
+    expect(length).toBeLessThan(300);
   });
 
-  it('uses one colour when given', async () => {
-    await render(<LockOnCorners active={false} color="#ff0000" testID="lc" />);
-    expect(screen.getByTestId('lc')).toBeTruthy();
+  it('never takes touches, and draws once it knows its size', async () => {
+    await render(<PenRing testID="ring" />);
+    const el = screen.getByTestId('ring');
+    expect(el.props.pointerEvents).toBe('none');
+    expect(el.children).toHaveLength(0);
+    await fireEvent(el, 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 120, height: 60 } } });
+    expect(screen.getByTestId('ring').children).toHaveLength(1);
+  });
+
+  it('draws nothing when it is off', async () => {
+    await render(<PenRing active={false} testID="ring" />);
+    await fireEvent(screen.getByTestId('ring'), 'layout', { nativeEvent: { layout: { x: 0, y: 0, width: 120, height: 60 } } });
+    expect(screen.getByTestId('ring').children).toHaveLength(0);
+  });
+});
+
+describe('Awning', () => {
+  it('has an odd number of scallops, so both ends match', () => {
+    [320, 360, 390, 412, 800].forEach(width => {
+      const { even, odd } = scallops(width, 13);
+      const count = (d: string) => (d.match(/M/g) ?? []).length;
+      expect(count(even) - count(odd)).toBe(1);
+      expect(`${even}${odd}`).not.toMatch(/NaN|Infinity/);
+    });
+  });
+
+  it('holds its children', async () => {
+    await render(
+      <SafeAreaProvider initialMetrics={{ frame: { x: 0, y: 0, width: 360, height: 800 }, insets: { top: 24, bottom: 0, left: 0, right: 0 } }}>
+        <Awning place="photos">
+          <Text>Photos</Text>
+        </Awning>
+      </SafeAreaProvider>,
+    );
+    expect(screen.getByText('Photos')).toBeTruthy();
   });
 });

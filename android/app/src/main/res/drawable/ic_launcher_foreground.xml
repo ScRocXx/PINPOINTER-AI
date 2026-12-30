@@ -1,13 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The pin with its eye (src/components/ui/PinMark.tsx), inside the adaptive icon's safe circle. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path
-        android:fillColor="#00D9FF"
-        android:pathData="M54,54m-40,0a40,40 0,1 1,80 0a40,40 0,1 1,-80 0"/>
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M45,35 L65,54 L45,73 Z"/>
+    <group
+        android:scaleX="0.7"
+        android:scaleY="0.7"
+        android:translateX="31.6"
+        android:translateY="25">
+        <path android:fillColor="#D62B1B" android:pathData="M32 2C16.5 2 4 14.5 4 30c0 19.5 21 39 25.6 50.2a2.6 2.6 0 0 0 4.8 0C39 69 60 49.5 60 30 60 14.5 47.5 2 32 2z"/>
+        <path android:fillColor="#A91D10" android:pathData="M44 5C53.5 9.7 60 19 60 30c0 19.5-21 39-25.6 50.2-.5 1-1.4 1.6-2.4 1.6C35 68 52 50 52 30c0-10-3-19-8-25z"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M32,30m-17.5,0a17.5,17.5 0 1,0 35,0a17.5,17.5 0 1,0 -35,0"/>
+        <path android:fillColor="#1D1712" android:pathData="M36,33m-9,0a9,9 0 1,0 18,0a9,9 0 1,0 -18,0"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M39.5,29.5m-2.6,0a2.6,2.6 0 1,0 5.2,0a2.6,2.6 0 1,0 -5.2,0"/>
+    </group>
 </vector>

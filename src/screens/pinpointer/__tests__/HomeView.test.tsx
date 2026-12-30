@@ -129,26 +129,26 @@ describe('HomeView', () => {
     expect(p.onVoicePress).toHaveBeenCalled();
   });
 
-  test('six Find quickly tiles, in two columns', async () => {
+  test('six Find quickly boxes; each says what is in it', async () => {
     await renderHome(props());
     const grid = screen.getByTestId('find-quickly');
     for (const label of ['ID cards', 'Bills', 'Medicine', 'Bank', 'Screenshots', 'Family']) {
       expect(within(grid).getByText(label)).toBeTruthy();
     }
-    expect(screen.getByText('Aadhaar, PAN, voter ID')).toBeTruthy();
+    expect(screen.getByLabelText(/^ID cards, .*Aadhaar, PAN, voter ID$/)).toBeTruthy();
   });
 
-  test('a tile shows the person’s own photos, the count, and locks on', async () => {
+  test('a box holds the person’s own photos and wears the count', async () => {
     await renderHome(
       props({ collections: tiles({ bill: { count: 34, capped: false, photos: ['content://1', 'content://2', 'content://3'] } }) }),
     );
     expect(screen.getAllByTestId('collection-bill-photo')).toHaveLength(3);
     expect(within(screen.getByTestId('collection-bill-count')).getByText('34')).toBeTruthy();
-    expect(within(screen.getByTestId('collection-bill')).getAllByTestId('lock-on-corners')).toHaveLength(1);
+    expect(screen.queryByTestId('collection-bill-closed')).toBeNull();
     expect(screen.getByLabelText('Bills, 34 found, Bijli bills, receipts')).toBeTruthy();
   });
 
-  test('a capped count reads "999+", an empty collection says "None yet"', async () => {
+  test('a capped count reads "999+", an empty box is closed and says "None yet"', async () => {
     await renderHome(
       props({
         collections: tiles({
@@ -161,6 +161,7 @@ describe('HomeView', () => {
     expect(screen.getByLabelText('Screenshots, 999+ found, From your phone screen')).toBeTruthy();
     expect(within(screen.getByTestId('collection-bank')).getByText('None yet')).toBeTruthy();
     expect(screen.queryByTestId('collection-bank-count')).toBeNull();
+    expect(screen.getByTestId('collection-bank-closed')).toBeTruthy();
   });
 
   test('tapping a tile asks for that collection', async () => {
@@ -204,7 +205,7 @@ describe('HomeView', () => {
     expect(p.onOpenPhoto).toHaveBeenCalledWith('content://9');
   });
 
-  test('while listening, the bar says so and the beam ring is on', async () => {
+  test('while listening, the bar says so and the mic turns to stop', async () => {
     await renderHome(props({ listening: true }));
     expect(screen.getByLabelText('Listening… tap to stop')).toBeTruthy();
     expect(screen.getByLabelText('Stop listening')).toBeTruthy();
@@ -215,7 +216,7 @@ describe('HomeView', () => {
     expect(screen.getByText('आप क्या ढूँढ रहे हैं?')).toBeTruthy();
     expect(screen.getByText('सुप्रभात')).toBeTruthy();
     expect(screen.getByText('पहचान पत्र')).toBeTruthy();
-    expect(screen.getByText('आधार, पैन, वोटर कार्ड')).toBeTruthy();
+    expect(screen.getByLabelText(/आधार, पैन, वोटर कार्ड$/)).toBeTruthy();
     expect(screen.getByText('जल्दी ढूँढें')).toBeTruthy();
     // The Important heading is already Hindi: no second Hindi word.
     expect(screen.getAllByText('ज़रूरी')).toHaveLength(1);

@@ -1,8 +1,7 @@
 # Pinpointer UI kit
 
 Every new or restyled screen is built from these parts and the tokens in
-`src/theme/`. The visual spec is the design concept:
-https://claude.ai/artifact/5J9fnr87FASsXKzmC6j82E
+`src/theme/`. Drawings live in `src/components/art/`.
 
 ```ts
 import { Button, Screen, ScreenHeader, SearchField } from '../components/ui';
@@ -12,14 +11,13 @@ import { useStrings } from '../i18n';
 
 ## The look in one paragraph
 
-Light and high-contrast: canvas `#F6F5FA`, white cards, ink text. Violet
-(`Colors.primary`) is for buttons, links and the active tab. Pinpointer's
-signature is **the beam**, a cyan → blue → violet gradient, and it appears only
-on things that *find*: the search ring, the mic, the Scan button, progress
-fills and the active-tab mark. Never put words on the beam. The second motif
-is the **lock-on corners**, four brackets that close in on what was found.
-Cyan (`Colors.found`) marks matches, marigold (`Colors.important`) marks
-"Important / ज़रूरी".
+A painted corner shop whose keeper finds anything you name. Flat signboard
+paint, near-black ink, a white page. Every place has its own paint
+(`Places`): Home yellow, Photos pink, Scan orange, Papers blue, Settings
+green, on its awning and its tab, so people find their way by colour. Red
+means *finding* and nothing else: the pin (the keeper, whose hole is an eye),
+the pen that circles what was found, the mic, progress. Matched words get a
+yellow highlighter. No gradients, no blur, one shadow for floating things.
 
 ## Rules
 
@@ -27,13 +25,13 @@ Cyan (`Colors.found`) marks matches, marigold (`Colors.important`) marks
    (`src/i18n/strings.ts`, English + Hindi). Add the key to both `en` and `hi`;
    a test checks they match. No jargon (sync, index, OCR, vault).
 2. **Text**: always `AppText` (never bare `Text`). Smallest size is 16sp
-   (`label`/`small`), body is 18sp. Never set `fontWeight` with Mukta, pick
-   a variant instead.
-3. **Touch**: main actions 56dp (`Touch.comfortable`), nothing under 48dp.
+   (`label`/`small`), body is 18sp. Never set `fontWeight`, pick a variant
+   instead. Rozha One (hero to `sign`) is for names and headings only.
+3. **Touch**: main actions 60dp (`Touch.comfortable`), nothing under 48dp.
    Icon-only buttons need a `label`.
 4. **Colour**: semantic names from `Colors` only. Every text colour pair
    passes 4.5:1 and `src/theme/__tests__/theme.test.ts` checks it; add any
-   new pair there. `AppColors` is the old dark palette: don't use it.
+   new pair there. On paint, words are always ink (never muted).
 5. **Motion**: tokens from `motion.ts` (`Duration`, `Ease`, `Spring`),
    `useNativeDriver: true`, and respect `useReducedMotion()`. No decorative
    loops; loops only while work runs (listening, searching).
@@ -49,18 +47,17 @@ Cyan (`Colors.found`) marks matches, marigold (`Colors.important`) marks
 | `AppText` | All text. `variant`: display, title, heading, body, bodyStrong, button, label, labelStrong, small, numeral. `color`: a `Colors` name or a raw colour. |
 | `Icon` | 40 stroke icons (`IconName`), 24dp grid. Silent unless given `accessibilityLabel`. `filled` for star/play/stop. |
 | `PressableScale` | The base of every tappable thing: shrinks to 0.97 and springs back. |
-| `Button` | Text buttons. `variant`: primary (one per screen), secondary, ghost, danger, beam (finding only). `size`: regular 56dp / compact 48dp. `icon`, `iconAfter`, `loading`, `block`. |
-| `IconButton` | Round icon buttons, label required. `variant`: plain, tonal, onNight (viewer), beam (mic), primary. `selected` for toggles. |
-| `SearchField` | The 60dp search field with the beam ring on focus, clear button and beam mic (`onVoicePress`, `listening`). `onPressFake` turns it into a big button that opens search (Home). |
+| `Button` | Text buttons. `variant`: primary (ink, one per screen), secondary (outlined), ghost (underlined), danger, find (red, finding only). `size`: regular 60dp / compact 48dp. `icon`, `iconAfter`, `loading`, `block`. |
+| `IconButton` | Round icon buttons, label required. `variant`: plain, tonal, paper (on an awning), onNight (viewer), find (the mic), primary. `selected` for toggles. |
+| `SearchField` | The 66dp search field in an ink outline, clear button and red mic (`onVoicePress`, `listening`). `active` turns the magnifier into the reading pin. `onPressFake` turns it into a big button that opens search (Home). |
 | `Chip` | Filters and suggestions, 48dp; selected shows a tick. `removable` for recent searches. |
 | `Tag` | Small non-tappable labels. `tone`: found, important, neutral, or a category tint. |
-| `Card` | White card with hairline border; tappable with `onPress`. `flush` drops padding. |
+| `Card` | A slip of plain paper; `raised` is white with an ink outline. Tappable with `onPress`. `flush` drops padding. |
 | `ListRow` | Rows in lists and settings: icon tile or `leading`, title, subtitle, `trailing` or chevron. |
-| `CollectionCard` | Home's "Find quickly" tiles (`tint`: id, bill, medicine, bank, screenshot, family). |
 | `HighlightedText` | Marks every searched term (case-insensitive, Hindi too). `splitMatches()` is the pure helper. |
-| `ProgressBar` / `ProgressRing` | Beam progress; the bar runs on the native driver. `value` undefined = still counting. |
+| `ProgressBar` / `ProgressRing` | Red progress; the bar runs on the native driver and can carry the pin (`rider`). `value` undefined = still counting. |
 | `ProgressCard` | Indexing progress in plain words: running / paused / done, one action. |
-| `EmptyState` | Nothing-yet screens: icon in lock-on corners, title, body, one button. |
+| `EmptyState` | Nothing-yet screens: the pin beside an empty card, title, body, one button. |
 | `ScreenHeader` / `SectionHeader` | Screen title (a TalkBack heading), back arrow, actions / group title with "See all". |
 | `Thumbnail` | Photo that fades in over a placeholder; small decode for low-RAM phones; icon fallback. |
 | `Reveal` | Staggered rise for lists (40ms steps, first 8 only). `playKey` replays it. |
@@ -68,10 +65,11 @@ Cyan (`Colors.found`) marks matches, marigold (`Colors.important`) marks
 | `Sheet` / `SheetAction` | Bottom sheet with big action rows (the viewer's Share, Copy text, Important). |
 | `ToastProvider` / `useToast` | One short confirmation above the tab bar, read aloud by TalkBack. |
 | `TabBar` | The bottom bar (wired by `src/navigation/MainTabs.tsx`). |
-| `Screen` | Frame of every screen: `tone` canvas / surface / night. |
-| `BeamGradient` / `BeamRing` | The beam as a fill / a ring around a child. |
-| `LockOnCorners` | The corners. `searching` keeps them breathing while work runs. |
-| `PinMark` | The two-pin mark. |
+| `Screen` | Frame of every screen: `tone` canvas / night / a place. `padTop={false}` under an awning. |
+| `Awning` / `ScallopEdge` | The painted top of a page; drops into place on arrival. Usually through `ScreenHeader place="..."`. |
+| `Pin` | The keeper. `mood`: idle, listening (`level`), thinking, found, puzzled, still. `playful` hops when tapped. |
+| `PenRing` | A red pen circles its parent, once. Not on the native driver: one to three at a time. |
+| `PinMark` | The pin as a still mark. |
 
 ## Layout notes
 

@@ -7,7 +7,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ModelServiceProvider } from './services/ModelService';
 import { PinpointerProvider } from './hooks/PinpointerContext';
-import { AppColors, Colors, GUTTER, Space } from './theme';
+import { Colors, GUTTER, Places, Space } from './theme';
 import {
   PinpointerScreen,
   SmartClipboardScreen,
@@ -44,14 +44,14 @@ const MainTabs: React.FC = () => (
     onScanPress={navigation => navigation.navigate('SmartClipboard')}
     banner={photoBanner}
   >
-    <Tabs.Screen name="Pinpointer" component={PinpointerScreen} options={{ tabLabelKey: 'tab.home', tabIcon: 'home' }} />
-    <Tabs.Screen name="Gallery" component={GalleryScreen} options={{ tabLabelKey: 'tab.photos', tabIcon: 'photos' }} />
+    <Tabs.Screen name="Pinpointer" component={PinpointerScreen} options={{ tabLabelKey: 'tab.home', tabIcon: 'home', tabPlace: 'home' }} />
+    <Tabs.Screen name="Gallery" component={GalleryScreen} options={{ tabLabelKey: 'tab.photos', tabIcon: 'photos', tabPlace: 'photos' }} />
     <Tabs.Screen
       name="DocumentVault"
       component={DocumentVaultScreen}
-      options={{ tabLabelKey: 'tab.papers', tabIcon: 'papers' }}
+      options={{ tabLabelKey: 'tab.papers', tabIcon: 'papers', tabPlace: 'papers' }}
     />
-    <Tabs.Screen name="Settings" component={SettingsScreen} options={{ tabLabelKey: 'tab.settings', tabIcon: 'settings' }} />
+    <Tabs.Screen name="Settings" component={SettingsScreen} options={{ tabLabelKey: 'tab.settings', tabIcon: 'settings', tabPlace: 'settings' }} />
   </Tabs.Navigator>
 );
 
@@ -93,9 +93,9 @@ const App: React.FC = () => {
       <ToastProvider>
       <ModelServiceProvider>
         <PinpointerProvider>
-        <StatusBar barStyle="light-content" backgroundColor={AppColors.primaryDark} />
+        <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent />
         {firstRun === 'checking' ? (
-          // A blank canvas for the few milliseconds the flag takes to read.
+          // Plain yellow, like the launch screen, for the few milliseconds the flag takes to read.
           <View style={styles.checking} testID="first-run-checking" />
         ) : (
         <NavigationContainer>
@@ -103,14 +103,7 @@ const App: React.FC = () => {
             // A new install starts with the welcome; otherwise the tabs (Home first)
             initialRouteName={firstRun === 'show' ? 'FirstRun' : 'Main'}
             screenOptions={{
-              headerStyle: {
-                backgroundColor: AppColors.primaryDark,
-                elevation: 0,
-                shadowOpacity: 0,
-              },
-              headerTintColor: AppColors.textPrimary,
-              headerTitleStyle: { fontWeight: '700', fontSize: 18 },
-              cardStyle: { backgroundColor: AppColors.primaryDark },
+              cardStyle: { backgroundColor: Colors.canvas },
               ...TransitionPresets.SlideFromRightIOS,
             }}
           >
@@ -118,7 +111,7 @@ const App: React.FC = () => {
             <Stack.Screen
               name="FirstRun"
               component={FirstRunScreen}
-              options={{ headerShown: false, gestureEnabled: false, cardStyle: { backgroundColor: Colors.canvas } }}
+              options={{ headerShown: false, gestureEnabled: false }}
             />
 
             {/* Home, Photos, Papers, Settings */}
@@ -145,6 +138,6 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  checking: { flex: 1, backgroundColor: Colors.canvas },
+  checking: { flex: 1, backgroundColor: Places.home.bg },
   tabBanner: { marginHorizontal: GUTTER, marginBottom: Space.sm },
 });

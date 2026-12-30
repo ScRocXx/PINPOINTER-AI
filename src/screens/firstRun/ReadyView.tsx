@@ -6,21 +6,16 @@ import {
   Card,
   Icon,
   ListRow,
-  LockOnCorners,
-  PinMark,
+  Pin,
   ProgressRing,
   Reveal,
 } from '../../components/ui';
 import { formatCount, useStrings } from '../../i18n';
-import { Colors, Elevation, Radius, Space } from '../../theme';
+import { Colors, Paints, Places, Radius, Space } from '../../theme';
 import { StepDotsProps, StepFrame } from './StepFrame';
 
-const RING = 208;
-const RING_THICKNESS = 14;
-
-const PHOTOS_TINT = { bg: Colors.primarySoft, ink: Colors.onPrimarySoft };
-const PAPERS_TINT = { bg: Colors.sunken, ink: Colors.text };
-const CHARGING_TINT = { bg: Colors.successSoft, ink: Colors.success };
+const RING = 214;
+const RING_THICKNESS = 18;
 
 export interface ReadyViewProps {
   dots: StepDotsProps;
@@ -55,8 +50,8 @@ export interface ReadyViewProps {
 }
 
 /**
- * The last step as a picture of the numbers it's given: a beam ring with
- * "1,240 of 2,400 photos", a short line, and one row each for photos,
+ * The last step as a picture of the numbers it's given: a red ring with
+ * "1,240 of 2,400 photos" and the pin reading on top of it, a short line, and one row each for photos,
  * papers and charging-time work. No data of its own (see ReadyStep).
  */
 export const ReadyView: React.FC<ReadyViewProps> = ({
@@ -109,49 +104,53 @@ export const ReadyView: React.FC<ReadyViewProps> = ({
           ? t('onboarding.rowPapersDone', { n: papers.done })
           : t('onboarding.rowPapersNone');
 
+  const hero = showRing ? (
+    <View style={styles.hero}>
+      <Pin size={78} mood={allDone ? 'found' : busy ? 'thinking' : 'idle'} style={styles.onRing} />
+      <ProgressRing
+        value={allDone ? 1 : total ? done / total : 0}
+        size={RING}
+        thickness={RING_THICKNESS}
+        trackColor={Places.settings.shade}
+        accessibilityLabel={
+          total === null ? t('onboarding.counting') : t('onboarding.ringLabel', { done, total: shownTotal ?? total })
+        }
+        testID="first-run-ring"
+      >
+        <View style={styles.ringFace} />
+        {allDone ? (
+          <View style={styles.ringCenter} testID="first-run-ring-done">
+            <Icon name="check" size={92} color={Colors.success} strokeWidth={3.4} />
+          </View>
+        ) : (
+          <View style={styles.ringCenter}>
+            <AppText variant="numeral" align="center" testID="first-run-count">
+              {total === null ? '…' : formatCount(done)}
+            </AppText>
+            <AppText variant="small" align="center" style={styles.ringLabel}>
+              {total === null ? t('onboarding.counting') : t('onboarding.ringOf', { total })}
+            </AppText>
+          </View>
+        )}
+      </ProgressRing>
+    </View>
+  ) : (
+    <View style={styles.hero} testID="first-run-mark">
+      <Pin size={150} mood="idle" shadow playful />
+    </View>
+  );
+
   return (
     <StepFrame
       testID="first-run-ready"
+      place="settings"
+      art={hero}
       direction={direction}
       dots={dots}
-      actions={<Button label={t('onboarding.startSearching')} onPress={onFinish} block testID="first-run-finish" />}
+      actions={
+        <Button label={t('onboarding.startSearching')} icon="search" variant="find" onPress={onFinish} block testID="first-run-finish" />
+      }
     >
-      <View style={styles.hero}>
-        {showRing ? (
-          <ProgressRing
-            value={allDone ? 1 : total ? done / total : 0}
-            size={RING}
-            thickness={RING_THICKNESS}
-            accessibilityLabel={
-              total === null ? t('onboarding.counting') : t('onboarding.ringLabel', { done, total: shownTotal ?? total })
-            }
-            testID="first-run-ring"
-          >
-            <View style={styles.ringFace} />
-            {allDone ? (
-              <View style={styles.ringCenter} testID="first-run-ring-done">
-                <Icon name="check" size={64} color={Colors.success} strokeWidth={2.5} />
-                <LockOnCorners inset={18} />
-              </View>
-            ) : (
-              <View style={styles.ringCenter}>
-                <AppText variant="numeral" align="center" testID="first-run-count">
-                  {total === null ? '…' : formatCount(done)}
-                </AppText>
-                <AppText variant="small" color="textSecondary" align="center" style={styles.ringLabel}>
-                  {total === null ? t('onboarding.counting') : t('onboarding.ringOf', { total })}
-                </AppText>
-              </View>
-            )}
-          </ProgressRing>
-        ) : (
-          <View style={styles.markBox} testID="first-run-mark">
-            <PinMark size={96} background={Colors.sunken} />
-            <LockOnCorners inset={-8} delay={200} />
-          </View>
-        )}
-      </View>
-
       <View style={styles.text}>
         <AppText variant="title" align="center" accessibilityRole="header" accessibilityLiveRegion="polite">
           {title}
@@ -167,7 +166,7 @@ export const ReadyView: React.FC<ReadyViewProps> = ({
         <Card flush>
           <ListRow
             icon="photos"
-            iconTint={PHOTOS_TINT}
+            iconPaint={Paints.gulabi.bg}
             title={t('tab.photos')}
             subtitle={photoRow}
             trailing={
@@ -185,7 +184,7 @@ export const ReadyView: React.FC<ReadyViewProps> = ({
           />
           <ListRow
             icon="papers"
-            iconTint={PAPERS_TINT}
+            iconPaint={Paints.neel.bg}
             title={t('tab.papers')}
             subtitle={papersRow}
             trailing={
@@ -203,7 +202,7 @@ export const ReadyView: React.FC<ReadyViewProps> = ({
           />
           <ListRow
             icon="refresh"
-            iconTint={CHARGING_TINT}
+            iconPaint={Paints.tota.bg}
             title={t('progress.keepsGoing')}
             subtitle={t('progress.keepsGoingBody')}
             last
@@ -215,7 +214,9 @@ export const ReadyView: React.FC<ReadyViewProps> = ({
 };
 
 const styles = StyleSheet.create({
-  hero: { alignItems: 'center', paddingTop: Space.lg },
+  hero: { alignItems: 'center' },
+  // The pin stands on top of the ring.
+  onRing: { marginBottom: -RING_THICKNESS + 2, marginTop: -Space.xl - Space.sm, zIndex: 1 },
   ringFace: {
     position: 'absolute',
     top: RING_THICKNESS,
@@ -224,17 +225,8 @@ const styles = StyleSheet.create({
     bottom: RING_THICKNESS,
     borderRadius: Radius.pill,
     backgroundColor: Colors.surface,
-    ...Elevation.rest,
   },
   ringCenter: { alignItems: 'center', justifyContent: 'center' },
   ringLabel: { maxWidth: RING - 2 * RING_THICKNESS - Space.xxl },
-  markBox: {
-    width: 168,
-    height: 168,
-    borderRadius: 84,
-    backgroundColor: Colors.sunken,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
   text: { gap: Space.sm + 2 },
 });

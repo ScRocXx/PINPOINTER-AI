@@ -9,7 +9,7 @@ export interface IconProps {
   size?: number;
   color?: string;
   strokeWidth?: number;
-  /** Fill the shape too (star, play, stop). */
+  /** Fill the shape too (star, play, stop, the tab icons). */
   filled?: boolean;
   fillColor?: string;
   /**
@@ -21,14 +21,15 @@ export interface IconProps {
 }
 
 /**
- * One SVG icon from the Pinpointer set. Replaces every emoji and unicode
- * glyph icon (⛶ ◷ ◈ ⟳ ✏️ 📤), which render differently on each phone.
+ * One SVG icon from the Pinpointer set, drawn with a brush-weight line so it
+ * stays clear for tired eyes. Never use emoji or unicode glyphs as icons:
+ * they look different on each phone.
  */
 export const Icon: React.FC<IconProps> = ({
   name,
   size = 24,
   color = Colors.text,
-  strokeWidth = 1.75,
+  strokeWidth = 2.2,
   filled = false,
   fillColor,
   accessibilityLabel,
@@ -63,8 +64,8 @@ export const Icon: React.FC<IconProps> = ({
 export type { IconName };
 
 const styles = StyleSheet.create({
-  // Keep its size in a crowded row, and stay above an absolute fill (the
-  // beam) behind it. Both are already true on Android; this keeps the
-  // browser preview faithful.
+  // Keep its size in a crowded row, and stay above an absolute fill behind
+  // it. Both are already true on Android; this keeps the browser preview
+  // faithful.
   noShrink: { flexShrink: 0, position: 'relative' },
 });

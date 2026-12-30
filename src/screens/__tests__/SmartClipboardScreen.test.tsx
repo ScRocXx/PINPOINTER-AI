@@ -114,14 +114,14 @@ describe('SmartClipboardScreen', () => {
     expect(screen.getByText(t('scan.oneWord'))).toBeTruthy();
   });
 
-  it('shows "Reading the text…" with searching corners while it reads', async () => {
+  it('shows "Reading the text…" with a light passing over the photo while it reads', async () => {
     let finish: (v: VisionResult) => void = () => {};
     camera.mockResolvedValueOnce({ assets: [{ uri: PHOTO }] });
     analyze.mockImplementationOnce(() => new Promise<VisionResult>(r => (finish = r)));
     await render(<SmartClipboardScreen />);
     await fireEvent.press(screen.getByTestId('scan-camera'));
     await waitFor(() => expect(screen.getByText(t('scan.reading'))).toBeTruthy());
-    expect(screen.getByTestId('scan-lock')).toBeTruthy();
+    expect(screen.getByTestId('scan-light')).toBeTruthy();
     await act(async () => finish(vision()));
     await waitFor(() => expect(screen.getByTestId('scan-text-card')).toBeTruthy());
   });

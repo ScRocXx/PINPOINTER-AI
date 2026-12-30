@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import { LayoutChangeEvent, StyleSheet, View } from 'react-native';
-import { AppText, HighlightedText, LockOnCorners, splitMatches } from '../../components/ui';
+import { AppText, HighlightedText, PenRing, splitMatches } from '../../components/ui';
 import { Colors, Fonts, Type, TypeVariant } from '../../theme';
 
 export interface MatchedSnippetProps {
@@ -10,20 +10,20 @@ export interface MatchedSnippetProps {
   color?: string;
   numberOfLines?: number;
   /**
-   * Close the lock-on corners in on the first matched word. Only when the
-   * text starts with it (see `snippetFrom`), so its place is known exactly.
+   * Circle the first matched word with the red pen. Only when the text
+   * starts with it (see `snippetFrom`), so its place is known exactly.
    */
-  lockOn?: boolean;
-  /** Wait before locking on (ms), so it follows the row rising in. */
+  circle?: boolean;
+  /** Wait before drawing (ms), so it follows the row rising in. */
   delay?: number;
   testID?: string;
 }
 
 /**
- * A result's text with every matched word marked in "found" cyan, and the
- * lock-on corners closing in on the first one: the moment Pinpointer shows
- * what it found. The corners need the word's width, so a hidden copy of it
- * is measured once in the same bold face.
+ * A result's text with every matched word marked like a highlighter, and the
+ * red pen circling the first one: the moment Pinpointer shows what it found.
+ * The ring needs the word's width, so a hidden copy of it is measured once
+ * in the same bold face.
  */
 export const MatchedSnippet: React.FC<MatchedSnippetProps> = ({
   text,
@@ -31,7 +31,7 @@ export const MatchedSnippet: React.FC<MatchedSnippetProps> = ({
   variant = 'small',
   color = Colors.textSecondary,
   numberOfLines = 2,
-  lockOn = false,
+  circle = false,
   delay = 0,
   testID = 'matched-snippet',
 }) => {
@@ -42,17 +42,17 @@ export const MatchedSnippet: React.FC<MatchedSnippetProps> = ({
   const [boxWidth, setBoxWidth] = useState(0);
   const [wordWidth, setWordWidth] = useState(0);
 
-  const showCorners = lockOn && !!first && wordWidth > 0 && (boxWidth === 0 || wordWidth < boxWidth - 1);
+  const showRing = circle && !!first && wordWidth > 0 && (boxWidth === 0 || wordWidth < boxWidth - 1);
   const lineHeight = Type[variant].lineHeight;
 
   return (
     <View
       style={styles.wrap}
-      onLayout={lockOn ? (e: LayoutChangeEvent) => setBoxWidth(e.nativeEvent.layout.width) : undefined}
+      onLayout={circle ? (e: LayoutChangeEvent) => setBoxWidth(e.nativeEvent.layout.width) : undefined}
       testID={testID}
     >
       <HighlightedText text={text} terms={terms} variant={variant} color={color} numberOfLines={numberOfLines} />
-      {lockOn && first ? (
+      {circle && first ? (
         <AppText
           variant={variant}
           numberOfLines={1}
@@ -66,9 +66,9 @@ export const MatchedSnippet: React.FC<MatchedSnippetProps> = ({
           {first}
         </AppText>
       ) : null}
-      {showCorners ? (
+      {showRing ? (
         <View pointerEvents="none" style={[styles.word, { width: wordWidth, height: lineHeight }]}>
-          <LockOnCorners size={9} thickness={2} radius={4} inset={3} delay={delay} testID={`${testID}-corners`} />
+          <PenRing inset={2} insetX={7} thickness={2.8} delay={delay} testID={`${testID}-ring`} />
         </View>
       ) : null}
     </View>

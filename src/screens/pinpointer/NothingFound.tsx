@@ -2,7 +2,7 @@ import React from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { AppText, Chip, EmptyState, Icon } from '../../components/ui';
 import { useStrings } from '../../i18n';
-import { Colors, GUTTER, Space } from '../../theme';
+import { GUTTER, Space } from '../../theme';
 import { maskSensitiveData } from '../../utils/DataMasking';
 import { SearchHistoryItem } from '../../utils/SearchHistory';
 import { SUGGESTIONS } from './RecentSearches';
@@ -68,7 +68,7 @@ export const NothingFound: React.FC<NothingFoundProps> = ({
       <View style={styles.tips}>
         {(['search.tipSpelling', 'search.tipShorter', 'search.tipLanguage'] as const).map(key => (
           <View key={key} style={styles.tip}>
-            <Icon name="check" size={20} color={Colors.found} strokeWidth={2.25} />
+            <Icon name="check" size={22} strokeWidth={2.8} />
             <AppText variant="body" color="textSecondary" style={styles.flex}>
               {t(key)}
             </AppText>
@@ -76,7 +76,7 @@ export const NothingFound: React.FC<NothingFoundProps> = ({
         ))}
       </View>
 
-      <AppText variant="label" color="textMuted" style={styles.tryTitle}>
+      <AppText variant="bodyStrong" style={styles.tryTitle}>
         {worked.length > 0 ? t('search.yourRecent') : t('search.tryThese')}
       </AppText>
       <View style={styles.chips}>
@@ -99,6 +99,6 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   tips: { gap: Space.sm, marginTop: Space.xs, paddingHorizontal: Space.sm },
   tip: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
-  tryTitle: { marginTop: Space.xxl, marginBottom: Space.sm, marginLeft: Space.xs },
+  tryTitle: { marginTop: Space.xxl, marginBottom: Space.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
 });

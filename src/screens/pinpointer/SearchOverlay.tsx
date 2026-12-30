@@ -11,10 +11,10 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppText, Chip, EmptyState, IconButton, Tag, useToast } from '../../components/ui';
+import { AppText, Awning, Chip, EmptyState, IconButton, Tag, useToast } from '../../components/ui';
 import { DocumentRecord } from '../../database';
 import { useStrings } from '../../i18n';
-import { Colors, Duration, Ease, GUTTER, Space, Touch } from '../../theme';
+import { Colors, Duration, Ease, GUTTER, Layout, Space, Touch } from '../../theme';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 import { usePinnedItems } from '../../hooks/usePinnedItems';
 import { alsoSearchedAs } from '../../utils/MatchTerms';
@@ -95,7 +95,7 @@ export const SearchOverlay: React.FC<SearchOverlayProps> = props => {
 
   if (!mounted) return null;
 
-  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [28, 0] });
+  const translateY = progress.interpolate({ inputRange: [0, 1], outputRange: [40, 0] });
   return (
     <Animated.View
       pointerEvents={visible ? 'auto' : 'none'}
@@ -273,14 +273,13 @@ const SearchContent: React.FC<SearchOverlayProps> = ({
           data={shown as DocumentRecord[]}
           renderItem={renderItem}
           keyExtractor={keyOf}
-          style={styles.fill}
+          style={[styles.fill, showFilters ? null : styles.listAlone]}
           contentContainerStyle={[styles.list, { paddingBottom: Space.xxxl + insets.bottom }]}
           ItemSeparatorComponent={Gap}
           ListHeaderComponent={
             <View style={styles.listHead}>
               <AppText
-                variant="label"
-                color="textSecondary"
+                variant="heading"
                 accessibilityLiveRegion="polite"
                 testID="search-count"
               >
@@ -312,12 +311,14 @@ const SearchContent: React.FC<SearchOverlayProps> = ({
   }
 
   return (
-    <View style={[styles.fill, { paddingTop: insets.top }]}>
-      {visible ? <StatusBar barStyle="dark-content" backgroundColor={Colors.canvas} /> : null}
-      <View style={styles.header}>
-        <IconButton icon="back" label={t('search.close')} onPress={onBack} testID="search-back" />
-        <View style={styles.fill}>{searchBar}</View>
-      </View>
+    <View style={styles.fill}>
+      {visible ? <StatusBar barStyle="dark-content" backgroundColor="transparent" translucent /> : null}
+      <Awning place="home" testID="search-awning">
+        <View style={styles.header}>
+          <IconButton icon="back" label={t('search.close')} onPress={onBack} testID="search-back" />
+          <View style={styles.fill}>{searchBar}</View>
+        </View>
+      </Awning>
       {body}
     </View>
   );
@@ -335,14 +336,16 @@ const styles = StyleSheet.create({
     paddingLeft: Space.xs,
     paddingRight: GUTTER,
     paddingTop: Space.sm,
-    paddingBottom: Space.sm,
+    paddingBottom: Space.md,
     minHeight: Touch.comfortable + Space.lg,
   },
-  filterBar: { flexGrow: 0 },
-  filters: { gap: Space.sm, paddingHorizontal: GUTTER, paddingBottom: Space.sm },
+  // Below the awning's scallops.
+  filterBar: { flexGrow: 0, marginTop: Layout.scallop + Space.md },
+  filters: { gap: Space.sm, paddingHorizontal: GUTTER },
   list: { paddingHorizontal: GUTTER },
-  listHead: { gap: Space.sm, paddingTop: Space.xs, paddingBottom: Space.md },
+  listAlone: { marginTop: Layout.scallop },
+  listHead: { gap: Space.xs, paddingTop: Space.md, paddingBottom: Space.lg },
   also: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: Space.xs + 2 },
-  gap: { height: Space.sm + 2 },
+  gap: { height: Space.xl },
   pending: { marginTop: Space.xxl, marginHorizontal: GUTTER },
 });

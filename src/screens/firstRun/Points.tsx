@@ -1,17 +1,15 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText, Card, Icon, IconName, Reveal } from '../../components/ui';
-import { Colors, Radius, Space } from '../../theme';
+import { Paints, Colors, Radius, Space } from '../../theme';
 
-/** Plain promises with a green tick ("It never uploads a photo"). */
+/** Plain promises with a thick tick ("It never uploads a photo"). */
 export const CheckPoints: React.FC<{ points: string[]; testID?: string }> = ({ points, testID = 'check-points' }) => (
   <View style={styles.list} testID={testID}>
     {points.map((point, i) => (
       <Reveal key={point} index={i + 2}>
         <View style={styles.row}>
-          <View style={[styles.badge, styles.tick]}>
-            <Icon name="check" size={20} color={Colors.success} strokeWidth={2.25} />
-          </View>
+          <Icon name="check" size={28} color={Colors.success} strokeWidth={3.2} />
           <AppText variant="body" style={styles.flex}>
             {point}
           </AppText>
@@ -27,7 +25,7 @@ export const NumberedSteps: React.FC<{ steps: string[]; testID?: string }> = ({ 
     {steps.map((step, i) => (
       <View key={step} style={styles.row}>
         <View style={[styles.badge, styles.number]}>
-          <AppText variant="labelStrong" color="onPrimarySoft">
+          <AppText variant="bodyStrong" color="onPrimary">
             {String(i + 1)}
           </AppText>
         </View>
@@ -53,7 +51,7 @@ export const Notice: React.FC<NoticeProps> = ({ title, body, icon = 'info', chil
     <Card testID={testID} style={styles.notice}>
       <View style={styles.row}>
         <View style={[styles.badge, styles.info]}>
-          <Icon name={icon} size={20} color={Colors.onPrimarySoft} strokeWidth={2.25} />
+          <Icon name={icon} size={24} />
         </View>
         <View style={[styles.flex, styles.noticeText]}>
           <AppText variant="bodyStrong" accessibilityRole="header">
@@ -75,16 +73,15 @@ const styles = StyleSheet.create({
   list: { gap: Space.md + 2 },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.md + 2 },
   badge: {
-    width: 36,
-    height: 36,
+    width: 38,
+    height: 38,
     borderRadius: Radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
     flexShrink: 0,
   },
-  tick: { backgroundColor: Colors.successSoft },
-  number: { backgroundColor: Colors.primarySoft },
-  info: { backgroundColor: Colors.primarySoft },
+  number: { backgroundColor: Colors.primary },
+  info: { backgroundColor: Paints.haldi.bg, borderRadius: Radius.sm },
   flex: { flex: 1 },
   notice: { gap: Space.lg },
   noticeText: { gap: Space.xxs },

@@ -56,9 +56,12 @@ export const PhotosStep: React.FC<PhotosStepProps> = ({ dots, direction, photos,
   return (
     <StepFrame
       testID="first-run-photos"
+      place="photos"
+      // Once Android says no, the steps matter more than the picture.
+      art={phase === 'ask' ? <PhotosArt /> : null}
       direction={direction}
       dots={dots}
-      top={<IconButton icon="back" label={t('common.back')} onPress={onBack} testID="first-run-back" />}
+      top={<IconButton icon="back" variant="paper" size={52} label={t('common.back')} onPress={onBack} testID="first-run-back" />}
       actions={
         <>
           <Button
@@ -73,8 +76,6 @@ export const PhotosStep: React.FC<PhotosStepProps> = ({ dots, direction, photos,
         </>
       }
     >
-      {/* Once Android says no, the steps matter more than the picture. */}
-      {phase === 'ask' ? <PhotosArt /> : null}
       <View style={styles.text}>
         <AppText variant="title" accessibilityRole="header">
           {t('onboarding.photosTitle')}

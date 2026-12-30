@@ -1,166 +1,144 @@
 /**
- * Pinpointer colours.
+ * Pinpointer colours: a painted shop.
  *
- * `Colors` is the launch palette: light, high-contrast, with the brand's cyan
- * and violet used only where something is being found (see `Beam`). Every text
- * pair below passes WCAG 4.5:1; `textMuted` is the lightest text allowed.
- * The design concept lives at https://claude.ai/artifact/5J9fnr87FASsXKzmC6j82E
+ * The app is a corner shop whose keeper finds anything you name. Flat,
+ * bright signboard paint, near-black ink, white paper, and one red: the pin,
+ * and the pen it circles things with. No gradients, no blur, no tinted
+ * greys, so it is cheap to draw and easy to read in sunlight.
  *
- * `AppColors` is the old dark "deep space" palette. It stays only until every
- * screen has moved to `Colors`; don't use it in new code.
+ * Two rules keep it legible for older eyes:
+ * - On paint, words are always ink (8:1 or better on every paint).
+ * - Red means "find": the mic, the pin, the pen ring, progress. Nothing else.
  */
 
-/** Raw swatches. Screens use the semantic `Colors` names, not these. */
+/** Raw swatches. Screens use the semantic names below, not these. */
 export const Palette = {
-  ink900: '#16131F',
-  ink700: '#4A4659',
-  ink500: '#69657A',
-  ink400: '#8C88A0',
-  ink300: '#C9C4D6',
-  ink200: '#E2DFEA',
-  ink100: '#EFEDF5',
-  ink50: '#F6F5FA',
+  ink: '#1D1712',
+  ink700: '#4B423A',
+  ink500: '#675D54',
+  ink300: '#8C8177',
+  ink200: '#DCD5CB',
+  ink100: '#F3EFE8',
   white: '#FFFFFF',
-  night: '#0E0C14',
 
-  violet700: '#4A31C4',
-  violet600: '#5A3FE0',
-  violet100: '#EEEAFE',
+  red: '#D62B1B',
+  redDark: '#A91D10',
+  maroon: '#8C1330',
 
-  blue500: '#3C6FE0',
+  haldi: '#FFC91F', // turmeric yellow
+  gulabi: '#FF8DB8', // rani pink
+  neel: '#74BDF7', // washing-blue
+  tota: '#5FCB8C', // parrot green
+  santra: '#FF9447', // orange
+  nimbu: '#C9DB4A', // lime
 
-  cyan800: '#0A4F5A',
-  cyan700: '#0A6F7F',
-  cyan500: '#10A2B7', // the beam's first stop; white icons on it pass 3:1
-  cyan100: '#DDF6F8',
-
-  marigold800: '#9A5100',
-  marigold700: '#B25E00',
-  marigold400: '#F29D1B',
-  marigold100: '#FFF1DB',
-
-  green700: '#1C7A4A',
-  green100: '#E3F2E8',
-
-  red700: '#B3261E',
-  red100: '#FBE9E7',
+  marker: '#FFE16B', // the highlighter
+  green700: '#0F6B41',
 } as const;
 
-/** Semantic colours for the light theme. */
+/** Semantic colours. */
 export const Colors = {
   // Surfaces
-  canvas: Palette.ink50, // screen background
-  surface: Palette.white, // cards, sheets, the search field
-  sunken: Palette.ink100, // pressed rows, empty thumbnails, tonal buttons
-  night: Palette.night, // photo viewer background
-  scrim: 'rgba(14,12,20,0.56)',
+  canvas: Palette.white, // the page
+  surface: Palette.white, // sheets, fields, cards
+  sunken: Palette.ink100, // empty thumbnails, quiet buttons, tracks
+  night: '#15100C', // photo viewer
+  scrim: 'rgba(29,23,18,0.6)',
 
   // Text and icons
-  text: Palette.ink900, // 18.3:1 on white
-  textSecondary: Palette.ink700, // 9.1:1
-  textMuted: Palette.ink500, // 5.6:1 on white, 5.2:1 on canvas. Lightest text allowed.
+  text: Palette.ink, // 17.7:1 on white, 8:1+ on every paint
+  textSecondary: Palette.ink700, // 9.8:1 on white
+  textMuted: Palette.ink500, // 6.4:1 on white. Never on paint.
   onPrimary: Palette.white,
   onNight: Palette.white,
-  onNightMuted: '#C9C6D6',
+  onNightMuted: '#CFC7BD',
 
   // Lines
   line: Palette.ink200, // dividers (decorative)
-  lineMedium: Palette.ink300, // idle step dots, drawn text lines in pictures (never text)
-  lineStrong: Palette.ink400, // field and chip borders, 3.4:1
+  lineStrong: Palette.ink300, // chip borders, 3.8:1
+  outline: Palette.ink, // the search field, secondary buttons
 
-  // Brand and interaction
-  primary: Palette.violet600, // buttons, active tab, links. White on it is 6.5:1
-  primaryPressed: Palette.violet700,
-  primarySoft: Palette.violet100, // selected chips
-  onPrimarySoft: Palette.violet700, // 7.1:1 on primarySoft
+  // Actions are ink: the strongest contrast there is.
+  primary: Palette.ink,
+  primarySoft: Palette.haldi, // chosen things: ink on yellow
 
-  // "Found": matches, highlights, privacy
-  found: Palette.cyan700, // 5.8:1
-  foundSoft: Palette.cyan100,
-  foundInk: Palette.cyan800, // highlighted words on foundSoft
+  // Finding: the pin, the pen, the mic, progress
+  find: Palette.red, // white on it is 5:1
+  findDeep: Palette.redDark, // the pin's shaded side
+  onFind: Palette.white,
+  marker: Palette.marker, // behind matched words, like a highlighter
 
   // "Important / ज़रूरी"
-  important: Palette.marigold700, // 4.7:1
-  importantInk: Palette.marigold800, // 5.3:1 on importantSoft
-  importantSoft: Palette.marigold100,
-  importantStar: Palette.marigold400, // star fill only, never text
+  star: Palette.haldi, // star fill, always outlined in ink
 
   // Status
   success: Palette.green700,
-  successSoft: Palette.green100,
-  danger: Palette.red700,
-  dangerSoft: Palette.red100,
+  danger: Palette.maroon,
 } as const;
 
 export type ColorName = keyof typeof Colors;
 
-/**
- * The beam: Pinpointer's cyan-to-violet gradient. Use it only on things that
- * find (the search ring, progress, the Scan button, the mic, the mark), never
- * as a fill behind words. White icons on it pass 3:1.
- */
-export const Beam = {
-  colors: [Palette.cyan500, Palette.blue500, Palette.violet600],
-  locations: [0, 0.58, 1],
-  start: { x: 0, y: 0.3 },
-  end: { x: 1, y: 0.7 },
-} as const;
+/** One colour of paint: the paint, its darker shade (inside a box, folds), and ink for words. */
+export interface Paint {
+  bg: string;
+  /** The same paint in shade: box insides, awning stripes. Decoration only. */
+  shade: string;
+  /** The darkest version, for drawn details on labels. */
+  deep: string;
+  /** Words and icons on `bg`. */
+  ink: string;
+}
+
+const paint = (bg: string, shade: string, deep: string): Paint => ({ bg, shade, deep, ink: Palette.ink });
+
+export const Paints = {
+  haldi: paint(Palette.haldi, '#F0AE00', '#7A4B00'),
+  gulabi: paint(Palette.gulabi, '#F56A9F', '#7E0F42'),
+  neel: paint(Palette.neel, '#4AA2E8', '#123A73'),
+  tota: paint(Palette.tota, '#38B06C', '#0B4A31'),
+  santra: paint(Palette.santra, '#F57520', '#7C2A06'),
+  nimbu: paint(Palette.nimbu, '#AFC42A', '#3F4A08'),
+  khaki: paint('#E6C89A', '#CDA669', '#5A3D12'), // brown file folders
+  kagaz: paint(Palette.ink100, '#DCD5CB', '#4B423A'), // plain paper: nothing in it
+} as const satisfies Record<string, Paint>;
 
 /**
- * Drawn stand-ins for people's own photos in the first-run pictures: a sky,
- * a sunset, a family, a medicine strip. Decoration only, never text and
- * never the beam. In the app the real photos are the colour.
+ * Every place in the app has its own paint, so people can find their way by
+ * colour alone: yellow is home, pink is photos, orange is Scan, blue is
+ * papers, green is settings. The awning, the tab and the first-run step all
+ * use the same one.
  */
-export const Art = {
-  sky: ['#BFE3F2', '#7CB8D9', '#3E7A5E', '#2F5D47'],
-  sunset: ['#FCE3B0', '#F6B47A', '#C9716A'],
-  warm: ['#FDE7C8', '#F7B989', '#E59A6E'],
-  dusk: ['#D8C3E8', '#9C7BC4', '#4E3A78'],
-  shore: ['#9FD0E8', '#E9F4F9', '#C8B79A', '#A88F6C'],
-  strip: ['#F1EFF6', '#CFCBDB'],
-  people: ['#8A4F3D', '#6B3D30', '#5C3A2E', '#4A2E24'],
-  /** The ID card's top stripe. */
-  flag: [Palette.marigold400, Palette.white, Palette.green700],
+export const Places = {
+  home: Paints.haldi,
+  photos: Paints.gulabi,
+  scan: Paints.santra,
+  papers: Paints.neel,
+  settings: Paints.tota,
 } as const;
 
-/** Tile tints for categories (background + matching ink, all 4.5:1+). */
+export type PlaceName = keyof typeof Places;
+
+/** The paint of each kind of thing: Home's boxes, paper folders, result tiles. */
 export const Tints = {
-  id: { bg: Palette.marigold100, ink: Palette.marigold800 },
-  bill: { bg: Palette.violet100, ink: Palette.violet700 },
-  medicine: { bg: Palette.green100, ink: Palette.green700 },
-  bank: { bg: Palette.cyan100, ink: Palette.cyan700 },
-  screenshot: { bg: Palette.ink100, ink: Palette.ink900 },
-  family: { bg: Palette.marigold100, ink: Palette.marigold800 },
-  other: { bg: Palette.ink100, ink: Palette.ink900 },
+  id: Paints.tota,
+  bill: Paints.haldi,
+  medicine: Paints.neel,
+  bank: Paints.santra,
+  screenshot: Paints.nimbu,
+  family: Paints.gulabi,
+  tax: Paints.nimbu,
+  other: Paints.khaki,
 } as const;
 
 export type TintName = keyof typeof Tints;
 
-/**
- * Legacy dark palette ("deep space"). Only the screens that haven't been
- * restyled yet use it. Delete it once the last one moves to `Colors`.
- * @deprecated Use `Colors`.
- */
-export const AppColors = {
-  primaryDark: '#0A0E1A',
-  primaryMid: '#141B2D',
-  surfaceCard: '#1C2438',
-  surfaceElevated: '#242F4A',
-
-  accentCyan: '#00D9FF',
-  accentViolet: '#8B5CF6',
-  accentPink: '#EC4899',
-  accentGreen: '#10B981',
-  accentOrange: '#F59E0B',
-
-  textPrimary: '#F1F5F9',
-  textSecondary: '#94A3B8',
-  textMuted: '#64748B',
-
-  success: '#22C55E',
-  warning: '#F59E0B',
-  error: '#EF4444',
-  info: '#3B82F6',
+/** Colours of drawn people and things on the box labels. Decoration only. */
+export const Art = {
+  skin: ['#8A4F30', '#A8663F', '#6B3A22'],
+  hair: '#1D1712',
+  greyHair: '#EDE7DE',
+  clay: '#B4481F',
+  clayDark: '#8A3313',
+  saffron: '#FF9447',
+  leaf: '#38B06C',
 } as const;
-
-export type AppColorsType = typeof AppColors;

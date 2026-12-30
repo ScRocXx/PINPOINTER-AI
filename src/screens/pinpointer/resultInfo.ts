@@ -25,7 +25,7 @@ export const paperKind = (category: DocumentCategory): PaperKind => {
   if (BILL.includes(category)) return { icon: 'bill', tint: 'bill', label: 'papers.kind.bill' };
   if (BANK.includes(category)) return { icon: 'bank', tint: 'bank', label: 'papers.kind.bank' };
   if (MEDICAL.includes(category)) return { icon: 'medicine', tint: 'medicine', label: 'papers.kind.medical' };
-  if (TAX.includes(category)) return { icon: 'bill', tint: 'bill', label: 'papers.kind.tax' };
+  if (TAX.includes(category)) return { icon: 'bill', tint: 'tax', label: 'papers.kind.tax' };
   return { icon: 'papers', tint: 'other', label: null };
 };
 

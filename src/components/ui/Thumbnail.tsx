@@ -29,7 +29,7 @@ export const Thumbnail: React.FC<ThumbnailProps> = ({
   uri,
   size = 112,
   aspectRatio = 1,
-  radius = Radius.sm,
+  radius = Radius.xs,
   resizeMode = 'cover',
   fallbackIcon = 'photos',
   fill = false,
@@ -42,7 +42,12 @@ export const Thumbnail: React.FC<ThumbnailProps> = ({
   const showImage = !!uri && !failed;
 
   // A recycled grid cell gets a new uri: start the fade again.
+  const shownUri = useRef(uri);
   useEffect(() => {
+    if (shownUri.current === uri) {
+      return;
+    }
+    shownUri.current = uri;
     opacity.setValue(0);
     setFailed(false);
   }, [opacity, uri]);

@@ -96,7 +96,7 @@ export const FirstRunScreen: React.FC<FirstRunScreenProps> = ({ onFinish }) => {
   const back = () => goTo(index - 1);
 
   return (
-    <Screen testID="first-run-screen" padBottom>
+    <Screen testID="first-run-screen" padTop={false} padBottom>
       {step === 'welcome' ? (
         <WelcomeStep key="welcome" dots={dots} direction={direction} onNext={next} />
       ) : step === 'photos' ? (

@@ -1,10 +1,12 @@
-// Load the app's Mukta TTFs under the same family names Android uses.
+// Load the app's TTFs under the same family names Android uses.
 import regular from '../../../android/app/src/main/assets/fonts/Mukta-Regular.ttf?url';
 import semibold from '../../../android/app/src/main/assets/fonts/Mukta-SemiBold.ttf?url';
 import bold from '../../../android/app/src/main/assets/fonts/Mukta-Bold.ttf?url';
+import sign from '../../../android/app/src/main/assets/fonts/RozhaOne-Regular.ttf?url';
 import extrabold from '../../../android/app/src/main/assets/fonts/Mukta-ExtraBold.ttf?url';
 
 const faces: Array<[string, string]> = [
+  ['RozhaOne-Regular', sign],
   ['Mukta-Regular', regular],
   ['Mukta-SemiBold', semibold],
   ['Mukta-Bold', bold],

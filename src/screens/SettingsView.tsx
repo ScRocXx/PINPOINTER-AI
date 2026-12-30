@@ -5,14 +5,14 @@ import {
   Card,
   Icon,
   ListRow,
-  PinMark,
+  Pin,
   Screen,
   ScreenHeader,
   SectionHeader,
   Segmented,
 } from '../components/ui';
 import { Language, useStrings } from '../i18n';
-import { Colors, GUTTER, Radius, Space } from '../theme';
+import { GUTTER, Layout, Paints, Space } from '../theme';
 import type { DocumentAccess, PhotoAccess } from '../utils/StoragePermissions';
 import { version as APP_VERSION } from '../../package.json';
 
@@ -60,11 +60,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     voice === 'ready' ? t('settings.helpersReady') : voice === 'loading' ? t('settings.helpersLoading') : t('settings.helpersOff');
 
   return (
-    <Screen testID="settings-screen">
+    <Screen testID="settings-screen" padTop={false}>
+      <ScreenHeader place="settings" title={t('settings.title')} />
       <ScrollView contentContainerStyle={styles.content}>
-        <ScreenHeader title={t('settings.title')} />
-
-        <SectionHeader title={t('settings.language')} />
+        <SectionHeader title={t('settings.language')} style={styles.first} />
         <View style={styles.gutter}>
           <Segmented<Language>
             accessibilityLabel={t('settings.language')}
@@ -82,6 +81,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <Card flush style={styles.gutter}>
           <ListRow
             icon="photos"
+            iconPaint={Paints.gulabi.bg}
             title={t('tab.photos')}
             subtitle={photoStatus}
             onPress={onChangePhotos}
@@ -89,6 +89,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           />
           <ListRow
             icon="papers"
+            iconPaint={Paints.neel.bg}
             title={t('tab.papers')}
             subtitle={papersStatus}
             onPress={onChangePapers}
@@ -101,6 +102,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <Card flush style={styles.gutter}>
           <ListRow
             icon="mic"
+            iconPaint={Paints.haldi.bg}
             title={t('settings.helpers')}
             subtitle={helpersStatus}
             onPress={onOpenHelpers}
@@ -112,25 +114,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         <SectionHeader title={t('settings.privacy')} />
         <Card style={styles.gutter}>
           <View style={styles.privacy}>
-            <View style={styles.shield}>
-              <Icon name="shield" size={26} color={Colors.found} strokeWidth={2} />
-            </View>
-            <AppText variant="body" color="textSecondary" style={styles.flex}>
+            <Icon name="lock" size={30} />
+            <AppText variant="body" style={styles.flex}>
               {t('settings.privacyBody')}
             </AppText>
           </View>
         </Card>
 
         <SectionHeader title={t('settings.about')} />
-        <Card flush style={styles.gutter}>
-          <ListRow
-            title="Pinpointer"
-            subtitle={t('settings.version', { v: APP_VERSION })}
-            leading={<PinMark size={44} background={Colors.surface} />}
-            last
-            testID="settings-version"
-          />
-        </Card>
+        <View style={[styles.gutter, styles.about]} testID="settings-version">
+          <Pin size={84} mood="idle" playful shadow />
+          <View>
+            <AppText variant="title">Pinpointer</AppText>
+            <AppText variant="body" color="textSecondary">
+              {t('settings.version', { v: APP_VERSION })}
+            </AppText>
+          </View>
+        </View>
       </ScrollView>
       {sheet}
     </Screen>
@@ -138,16 +138,10 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 };
 
 const styles = StyleSheet.create({
-  content: { paddingBottom: Space.huge },
+  content: { paddingTop: Layout.scallop, paddingBottom: Space.huge },
+  first: { marginTop: Space.md },
   gutter: { marginHorizontal: GUTTER },
-  privacy: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.md },
-  shield: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.xs + 2,
-    backgroundColor: Colors.foundSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  privacy: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.lg },
+  about: { flexDirection: 'row', alignItems: 'center', gap: Space.lg, paddingTop: Space.sm },
   flex: { flex: 1 },
 });

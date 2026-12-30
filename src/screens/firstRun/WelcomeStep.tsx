@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AppText, Button, Icon, Segmented } from '../../components/ui';
 import { Language, useStrings } from '../../i18n';
-import { Colors, Space } from '../../theme';
+import { Space } from '../../theme';
 import { WelcomeArt } from './FirstRunArt';
 import { StepDotsProps, StepFrame } from './StepFrame';
 
@@ -21,6 +21,8 @@ export const WelcomeStep: React.FC<WelcomeStepProps> = ({ dots, direction, onNex
   return (
     <StepFrame
       testID="first-run-welcome"
+      place="home"
+      art={<WelcomeArt />}
       direction={direction}
       dots={dots}
       top={
@@ -41,17 +43,16 @@ export const WelcomeStep: React.FC<WelcomeStepProps> = ({ dots, direction, onNex
       }
       actions={<Button label={t('onboarding.start')} onPress={onNext} block testID="first-run-start" />}
     >
-      <WelcomeArt />
       <View style={styles.text}>
-        <AppText variant="display" accessibilityRole="header">
+        <AppText variant="hero" accessibilityRole="header">
           {t('onboarding.welcomeTitle')}
         </AppText>
         <AppText variant="body" color="textSecondary">
           {t('onboarding.welcomeBody')}
         </AppText>
         <View style={styles.private}>
-          <Icon name="shield" size={22} color={Colors.found} strokeWidth={2} />
-          <AppText variant="labelStrong" color="found" style={styles.flex}>
+          <Icon name="lock" size={24} />
+          <AppText variant="labelStrong" style={styles.flex}>
             {t('onboarding.private')}
           </AppText>
         </View>
@@ -61,7 +62,7 @@ export const WelcomeStep: React.FC<WelcomeStepProps> = ({ dots, direction, onNex
 };
 
 const styles = StyleSheet.create({
-  language: { width: 220 },
+  language: { width: 230 },
   text: { gap: Space.md },
   private: { flexDirection: 'row', alignItems: 'center', gap: Space.sm },
   flex: { flex: 1 },

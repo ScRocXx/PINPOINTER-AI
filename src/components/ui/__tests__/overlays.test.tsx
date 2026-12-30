@@ -5,6 +5,7 @@ import { Sheet, SheetAction } from '../Sheet';
 import { ToastProvider, useToast } from '../Toast';
 import { TabBar } from '../TabBar';
 import { Screen } from '../Screen';
+import { Colors, Places } from '../../../theme';
 
 jest.mock('react-native-svg', () => require('./svgMock').default);
 
@@ -110,11 +111,11 @@ describe('TabBar', () => {
     expect(onScan).toHaveBeenCalled();
   });
 
-  it('places the beam mark after layout', async () => {
-    await render(<TabBar items={ITEMS} activeKey="home" onSelect={jest.fn()} scanLabel="Scan" onScan={jest.fn()} />);
-    expect(screen.queryByTestId('tab-bar-indicator')).toBeNull();
-    await fireEvent(screen.getByTestId('tab-bar'), 'layout', { nativeEvent: { layout: { width: 400, height: 72 } } });
-    expect(screen.getByTestId('tab-bar-indicator')).toBeTruthy();
+  it('stands the open tab on a block in its place’s paint', async () => {
+    const items = ITEMS.map(i => (i.key === 'papers' ? { ...i, place: 'papers' as const } : i));
+    await render(<TabBar items={items} activeKey="papers" onSelect={jest.fn()} scanLabel="Scan" onScan={jest.fn()} />);
+    expect(screen.getAllByTestId('tab-bar-indicator')).toHaveLength(1);
+    expect(screen.getByTestId('tab-bar-indicator')).toHaveStyle({ backgroundColor: Places.papers.bg });
   });
 
   it('hides while the keyboard is open', async () => {
@@ -139,7 +140,7 @@ describe('Screen', () => {
         <Text>viewer</Text>
       </Screen>,
     );
-    expect(screen.getByTestId('s')).toHaveStyle({ backgroundColor: '#0E0C14' });
+    expect(screen.getByTestId('s')).toHaveStyle({ backgroundColor: Colors.night });
     expect(screen.getByText('viewer')).toBeTruthy();
   });
 });

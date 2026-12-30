@@ -141,7 +141,7 @@ describe('DocumentVaultScreen', () => {
     expect(screen.getByText(t('progress.allPapersReady', { total: 5 }))).toBeTruthy();
   });
 
-  it('shows six tiles with counts and narrows the list to one kind', async () => {
+  it('shows six folders with counts; opening one shows only its papers', async () => {
     await renderPapers();
     const bills = screen.getByTestId('papers-group-bills');
     expect(bills.props.accessibilityLabel).toBe(t('papers.categoryLabel', { name: t('papers.cat.bills'), n: 2 }));
@@ -151,6 +151,8 @@ describe('DocumentVaultScreen', () => {
     expect(titles()).toEqual(['Light bill March', 'Phone bill']);
     expect(screen.getByRole('header', { name: t('papers.cat.bills') })).toBeTruthy();
     expect(screen.getByTestId('papers-group-bills').props.accessibilityState).toMatchObject({ selected: true });
+    // The other folders are put away, so its papers are right under it.
+    expect(screen.queryByTestId('papers-group-bank')).toBeNull();
 
     await fireEvent.press(screen.getByText(t('papers.showAll')));
     expect(titles()).toHaveLength(5);
@@ -161,7 +163,7 @@ describe('DocumentVaultScreen', () => {
     expect(titles()).toHaveLength(5);
   });
 
-  it('does nothing when an empty tile is tapped', async () => {
+  it('does nothing when an empty folder is tapped', async () => {
     await renderPapers();
     await fireEvent.press(screen.getByTestId('papers-group-medical'));
     expect(titles()).toHaveLength(5);

@@ -1,22 +1,13 @@
-import React from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import LinearGradient from 'react-native-linear-gradient';
-import {
-  AppText,
-  Button,
-  Icon,
-  PinMark,
-  ProgressCard,
-  Reveal,
-  Screen,
-  SearchField,
-} from '../../components/ui';
+import React, { useRef, useState } from 'react';
+import { Animated, LayoutChangeEvent, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { AppText, Awning, Button, Icon, Pin, ProgressCard, Reveal, Screen, SearchField } from '../../components/ui';
 import { StringKey, useStrings } from '../../i18n';
-import { Colors, GUTTER, Radius, Space } from '../../theme';
+import { Colors, GUTTER, Layout, Space } from '../../theme';
 import type { CollectionId } from '../../utils/Collections';
 import type { PinnedItem } from '../../utils/PinnedItems';
 import type { CollectionTileState } from '../../hooks/useHomeOverview';
-import { CollectionTile, ImportantShelf, RecentRow, TILE_ORDER } from './HomeParts';
+import { CollectionTile, ImportantShelf, RecentRow, Shelf, TILE_ORDER } from './HomeParts';
 
 /** Newest photos a quick check looks at (GallerySync's QUICK_SYNC_LIMIT). */
 export const QUICK_CHECK_SIZE = 50;
@@ -109,7 +100,7 @@ export const homeStatus = (photos: PhotoIndexing, papers: PaperIndexing): HomeSt
   return { kind: 'checked' };
 };
 
-/** The progress card, or the quiet "last checked" line. */
+/** The progress card while photos or papers are being read, or the quiet "last checked" line. */
 const HomeStatusArea: React.FC<
   Pick<HomeViewProps, 'photos' | 'papers' | 'onCheck' | 'onPause' | 'onResume'>
 > = ({ photos, papers, onCheck, onPause, onResume }) => {
@@ -124,7 +115,6 @@ const HomeStatusArea: React.FC<
       return (
         <ProgressCard
           state="running"
-          icon="photos"
           title={t('progress.photosTitle')}
           detail={
             counted && !photos.quick
@@ -141,7 +131,6 @@ const HomeStatusArea: React.FC<
       return (
         <ProgressCard
           state="paused"
-          icon="photos"
           title={t('progress.photosTitle')}
           detail={counted ? t('progress.pausedCount', { done, total }) : t('progress.pausedSoFar', { done })}
           value={status.value}
@@ -155,7 +144,6 @@ const HomeStatusArea: React.FC<
       return (
         <ProgressCard
           state="paused"
-          icon="photos"
           title={t('home.photosLeft', { n: status.left })}
           detail={t('progress.count', { done, total })}
           value={status.value}
@@ -169,7 +157,6 @@ const HomeStatusArea: React.FC<
       return (
         <ProgressCard
           state="running"
-          icon="papers"
           title={t('progress.papersTitle')}
           detail={papers.total > 0 ? t('progress.countShort', { done: papers.done, total: papers.total }) : undefined}
           value={status.value}
@@ -177,17 +164,23 @@ const HomeStatusArea: React.FC<
         />
       );
     case 'checked': {
-      const lines = [
-        photos.lastChecked ? t('home.photosChecked', { when: ago(photos.lastChecked) }) : t('home.notCheckedYet'),
-        papers.lastChecked ? t('home.papersChecked', { when: ago(papers.lastChecked) }) : null,
-      ].filter((l): l is string => !!l);
+      const photosWhen = photos.lastChecked ? ago(photos.lastChecked) : null;
+      const papersWhen = papers.lastChecked ? ago(papers.lastChecked) : null;
+      // One line when both say the same thing.
+      const lines =
+        photosWhen && photosWhen === papersWhen
+          ? [t('progress.checked', { when: photosWhen })]
+          : [
+              photosWhen ? t('home.photosChecked', { when: photosWhen }) : t('home.notCheckedYet'),
+              papersWhen ? t('home.papersChecked', { when: papersWhen }) : null,
+            ].filter((l): l is string => !!l);
       return (
         <View style={styles.checked} testID="home-checked">
           <Icon
             name={photos.lastChecked ? 'check' : 'clock'}
-            size={22}
+            size={24}
             color={photos.lastChecked ? Colors.success : Colors.textSecondary}
-            strokeWidth={2.25}
+            strokeWidth={photos.lastChecked ? 3 : 2.2}
           />
           <View style={styles.flex}>
             {lines.map(line => (
@@ -201,7 +194,6 @@ const HomeStatusArea: React.FC<
             onPress={() => onCheck(false)}
             variant="ghost"
             size="compact"
-            icon="refresh"
             testID="home-check"
           />
         </View>
@@ -210,11 +202,16 @@ const HomeStatusArea: React.FC<
   }
 };
 
+/** A first guess at the awning's height, until it has been measured. */
+const AWNING_GUESS = 296;
+
 /**
- * Home: a calm start that answers "what are you looking for?". The big
- * search bar and mic first, then ready-made searches built from the
- * person's own photos, then what they starred. Indexing shows as one card
- * while it runs and as a quiet line when it doesn't.
+ * Home: the shop front. "What are you looking for?" on the awning, with the
+ * pin looking down at the search field; then six painted boxes on their
+ * shelves, holding the person's own photos; then what they starred, pegged
+ * on a string. Scrolling rolls the awning up until only the search field is
+ * left, so it can always be reached. Indexing shows as one card while it
+ * runs and as a quiet line when it doesn't.
  */
 export const HomeView: React.FC<HomeViewProps> = ({
   onOpenSearch,
@@ -235,6 +232,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   now,
 }) => {
   const { t } = useStrings();
+  const insets = useSafeAreaInsets();
   const hour = (now ?? new Date()).getHours();
   const placeholder = listening
     ? t('search.listening')
@@ -242,139 +240,145 @@ export const HomeView: React.FC<HomeViewProps> = ({
       ? t('search.understanding')
       : t('home.searchHint');
 
+  // The awning rolls up by the height of its greeting, natively.
+  const scroll = useRef(new Animated.Value(0)).current;
+  const [awning, setAwning] = useState(AWNING_GUESS + insets.top);
+  const [greeting, setGreeting] = useState(170);
+  const rolled = { inputRange: [0, greeting], extrapolate: 'clamp' as const };
+
   const rows: CollectionId[][] = [];
   for (let i = 0; i < TILE_ORDER.length; i += 2) rows.push(TILE_ORDER.slice(i, i + 2));
 
   return (
-    <Screen testID="home">
-      {/* The beam's light, very soft, behind the search: the screen's one gradient. */}
-      <LinearGradient
-        pointerEvents="none"
-        colors={[Colors.foundSoft, Colors.primarySoft, Colors.canvas]}
-        locations={[0, 0.5, 1]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 0.4, y: 1 }}
-        style={styles.wash}
-        testID="home-wash"
-      />
-      <ScrollView
-        contentContainerStyle={styles.page}
-        showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
-        testID="home-scroll"
+    <Screen testID="home" padTop={false}>
+      <Animated.View
+        style={[styles.awning, { transform: [{ translateY: scroll.interpolate({ ...rolled, outputRange: [0, -greeting] }) }] }]}
+        onLayout={(e: LayoutChangeEvent) => setAwning(e.nativeEvent.layout.height)}
+        pointerEvents="box-none"
       >
-        <Reveal index={0} style={styles.header}>
-          <View style={styles.brand}>
-            <PinMark size={34} background={Colors.foundSoft} />
-            <AppText variant="title" accessibilityRole="header">
-              {t('common.appName')}
-            </AppText>
-          </View>
-          <View style={styles.privacy} accessible accessibilityLabel={t('onboarding.private')} testID="home-private">
-            <Icon name="shield" size={18} color={Colors.found} strokeWidth={2.25} />
-            <AppText variant="label" color="found" numberOfLines={1}>
-              {t('common.onThisPhone')}
-            </AppText>
-          </View>
-        </Reveal>
-
-        <Reveal index={1} style={styles.hello}>
-          <AppText variant="body" color="textSecondary">
-            {t(greetingKey(hour))}
-          </AppText>
-          <AppText variant="display">{t('home.title')}</AppText>
-        </Reveal>
-
-        <Reveal index={2} style={styles.gutter}>
+        <Awning place="home" testID="home-awning">
+          <Animated.View
+            style={{ opacity: scroll.interpolate({ ...rolled, inputRange: [0, greeting * 0.75], outputRange: [1, 0] }) }}
+            onLayout={(e: LayoutChangeEvent) => setGreeting(Math.max(1, e.nativeEvent.layout.height))}
+          >
+            <View style={styles.plate}>
+              <AppText variant="sign" accessibilityRole="header">
+                {t('common.appName')}
+              </AppText>
+              <View style={styles.privacy} accessible accessibilityLabel={t('onboarding.private')} testID="home-private">
+                <Icon name="lock" size={18} strokeWidth={2.4} />
+                <AppText variant="labelStrong" numberOfLines={1}>
+                  {t('common.onThisPhone')}
+                </AppText>
+              </View>
+            </View>
+            <View style={styles.hello}>
+              <View style={styles.flex}>
+                <AppText variant="bodyStrong">{t(greetingKey(hour))}</AppText>
+                <AppText variant="hero" numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.75}>
+                  {t('home.title')}
+                </AppText>
+              </View>
+              <Pin
+                size={104}
+                mood={listening ? 'listening' : understanding ? 'thinking' : 'idle'}
+                playful
+                shadow
+                style={styles.pin}
+                testID="home-pin"
+              />
+            </View>
+          </Animated.View>
           <SearchField
             placeholder={placeholder}
             onPressFake={onOpenSearch}
             onVoicePress={understanding ? () => {} : onVoicePress}
             listening={listening}
             active={listening || understanding}
+            containerStyle={styles.search}
             testID="home-search"
           />
-        </Reveal>
+        </Awning>
+      </Animated.View>
 
-        <Reveal index={3} style={styles.gutter}>
+      <Animated.ScrollView
+        contentContainerStyle={[styles.page, { paddingTop: awning + Space.xl }]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onScroll={Animated.event([{ nativeEvent: { contentOffset: { y: scroll } } }], { useNativeDriver: true })}
+        testID="home-scroll"
+      >
+        <Reveal index={1} style={styles.gutter}>
           <HomeStatusArea photos={photos} papers={papers} onCheck={onCheck} onPause={onPause} onResume={onResume} />
         </Reveal>
 
-        <View style={styles.section}>
-          <AppText variant="heading" accessibilityRole="header" style={styles.sectionTitle}>
+        <View style={styles.quick}>
+          <AppText variant="heading" accessibilityRole="header" style={styles.gutter}>
             {t('home.findQuickly')}
           </AppText>
-          <View style={styles.grid} testID="find-quickly">
+          <View testID="find-quickly">
             {rows.map((row, r) => (
-              <View key={row.join()} style={styles.gridRow}>
-                {row.map((id, c) => {
-                  const index = 4 + r * 2 + c;
-                  const tile = collections[id];
-                  return (
-                    <Reveal key={id} index={index} style={styles.cell}>
-                      <CollectionTile
-                        id={id}
-                        index={index}
-                        photos={tile?.photos ?? []}
-                        count={tile?.count ?? null}
-                        capped={tile?.capped}
-                        onPress={onOpenCollection}
-                      />
-                    </Reveal>
-                  );
-                })}
+              <View key={row.join()} style={r > 0 ? styles.nextShelf : null}>
+                <View style={styles.boxes}>
+                  {row.map((id, c) => {
+                    const index = 2 + r * 2 + c;
+                    const tile = collections[id];
+                    return (
+                      <Reveal key={id} index={index} distance={36} style={styles.flex}>
+                        <CollectionTile
+                          id={id}
+                          index={index}
+                          photos={tile?.photos ?? []}
+                          count={tile?.count ?? null}
+                          capped={tile?.capped}
+                          onPress={onOpenCollection}
+                        />
+                      </Reveal>
+                    );
+                  })}
+                </View>
+                <Shelf />
               </View>
             ))}
           </View>
         </View>
 
-        <View style={styles.section}>
-          <ImportantShelf items={pinned} onOpen={onOpenPinned} />
-        </View>
+        <ImportantShelf items={pinned} onOpen={onOpenPinned} />
 
-        {recent.length > 0 ? (
-          <View style={styles.section}>
-            <RecentRow uris={recent} onOpen={onOpenPhoto} />
-          </View>
-        ) : null}
-      </ScrollView>
+        {recent.length > 0 ? <RecentRow uris={recent} onOpen={onOpenPhoto} /> : null}
+      </Animated.ScrollView>
     </Screen>
   );
 };
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  wash: { position: 'absolute', top: 0, left: 0, right: 0, height: 360 },
-  page: { paddingTop: Space.sm, paddingBottom: Space.huge, gap: Space.xl },
   gutter: { paddingHorizontal: GUTTER },
-  header: {
-    paddingHorizontal: GUTTER,
-    minHeight: 48,
+  awning: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 3 },
+  plate: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: GUTTER,
+    paddingTop: Space.sm,
     gap: Space.md,
   },
-  brand: { flexDirection: 'row', alignItems: 'center', gap: Space.sm + 2, flexShrink: 1 },
-  privacy: {
+  privacy: { flexDirection: 'row', alignItems: 'center', gap: Space.xs + 1, flexShrink: 1 },
+  hello: {
     flexDirection: 'row',
-    alignItems: 'center',
-    gap: Space.xs + 2,
-    minHeight: 40,
-    paddingHorizontal: Space.md,
-    borderRadius: Radius.pill,
-    backgroundColor: Colors.surface,
+    alignItems: 'flex-end',
+    paddingLeft: GUTTER,
+    paddingRight: GUTTER - Space.xs,
+    paddingTop: Space.md,
+    paddingBottom: Space.lg,
   },
-  hello: { paddingHorizontal: GUTTER, gap: Space.xxs },
-  checked: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Space.md,
-    paddingLeft: Space.xs,
-  },
-  section: { gap: 0 },
-  sectionTitle: { paddingHorizontal: GUTTER, marginBottom: Space.md },
-  grid: { paddingHorizontal: GUTTER, gap: Space.md },
-  gridRow: { flexDirection: 'row', gap: Space.md },
-  cell: { flex: 1 },
+  // Its tip rests on the search field.
+  pin: { marginBottom: -Space.lg + 2 },
+  search: { marginHorizontal: GUTTER, marginTop: Space.xs, marginBottom: Space.lg },
+  page: { paddingBottom: Space.huge + Layout.scallop, gap: Space.xxl },
+  checked: { flexDirection: 'row', alignItems: 'center', gap: Space.md },
+  quick: { gap: Space.md },
+  boxes: { flexDirection: 'row', gap: Space.xl, paddingHorizontal: GUTTER + Space.xs },
+  nextShelf: { marginTop: Space.lg },
 });

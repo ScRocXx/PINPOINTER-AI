@@ -6,7 +6,7 @@ import { Chip, Tag } from '../Chip';
 import { Segmented } from '../Segmented';
 import { SearchField } from '../SearchField';
 import { LanguageProvider } from '../../../i18n';
-import { Touch } from '../../../theme';
+import { Colors, Touch } from '../../../theme';
 
 const face = (testID: string) => screen.getByTestId(testID);
 
@@ -31,11 +31,16 @@ describe('Button', () => {
     expect(screen.getByRole('button').props.accessibilityState).toMatchObject({ busy: true, disabled: true });
   });
 
-  it('draws the beam only on the beam variant', async () => {
-    await render(<Button label="Start" variant="beam" testID="go" />);
-    expect(screen.getByTestId('go-beam')).toBeTruthy();
-    await render(<Button label="Later" variant="ghost" size="compact" testID="later" icon="chevronRight" iconAfter />);
-    expect(screen.queryByTestId('later-beam')).toBeNull();
+  it('is red only for finding things', async () => {
+    await render(<Button label="Start" variant="find" testID="go" />);
+    expect(face('go')).toHaveStyle({ backgroundColor: Colors.find });
+    await render(<Button label="Allow" testID="allow" />);
+    expect(face('allow')).toHaveStyle({ backgroundColor: Colors.primary });
+  });
+
+  it('"Not now" looks tappable: its words are underlined', async () => {
+    await render(<Button label="Not now" variant="ghost" size="compact" testID="later" icon="chevronRight" iconAfter />);
+    expect(screen.getByText('Not now')).toHaveStyle({ textDecorationLine: 'underline' });
     expect(face('later')).toHaveStyle({ minHeight: Touch.min });
   });
 
@@ -61,7 +66,7 @@ describe('IconButton', () => {
   });
 
   it('renders every variant', async () => {
-    for (const variant of ['plain', 'tonal', 'onNight', 'beam', 'primary'] as const) {
+    for (const variant of ['plain', 'tonal', 'paper', 'onNight', 'find', 'primary'] as const) {
       await render(<IconButton icon="mic" label={variant} variant={variant} disabled={variant === 'plain'} />);
       expect(screen.getByRole('button', { name: variant })).toBeTruthy();
     }

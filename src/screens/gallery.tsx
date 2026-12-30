@@ -30,7 +30,7 @@ import {
   AppText,
 } from '../components/ui';
 import { PhotoViewer, ViewerItem } from '../components/PhotoViewer';
-import { Colors, GUTTER, Radius, Space } from '../theme';
+import { Colors, GUTTER, Layout, Paints, Places, Radius, Space, Stroke } from '../theme';
 import { StringKey, formatDay, formatMonth, formatWhen, useStrings } from '../i18n';
 import { RootStackParamList } from '../navigation/types';
 import { usePinpointerShared } from '../hooks/PinpointerContext';
@@ -66,7 +66,9 @@ export interface GalleryPhoto {
 /** Photos per page from the phone's gallery: 16 rows of 3. */
 export const PAGE_SIZE = 48;
 const COLUMNS = 3;
-const GAP = Space.xs + 2;
+const GAP = Space.xs;
+/** Photos run nearly to the edges, so they're as big as they can be. */
+const EDGE = Space.sm;
 /** Android names the screenshots album this on every phone we know. */
 export const SCREENSHOTS_ALBUM = 'Screenshots';
 
@@ -289,7 +291,7 @@ export const GalleryScreen: React.FC = () => {
 
   // Where each photo sits in `shown`, for the viewer and the stagger.
   const indexOf = useMemo(() => new Map(shown.map((p, i) => [p.uri, i])), [shown]);
-  const tile = Math.floor((width - GUTTER * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
+  const tile = Math.floor((width - EDGE * 2 - GAP * (COLUMNS - 1)) / COLUMNS);
 
   const openPhoto = useCallback(
     (uri: string) => {
@@ -335,51 +337,90 @@ export const GalleryScreen: React.FC = () => {
   }, [fetchPage, filter]);
 
   const renderRow = useCallback(
-    ({ item: row }: SectionListRenderItemInfo<GalleryPhoto[], GridSection>) => (
-      <View style={styles.row}>
-        {row.map(photo => {
+    ({ item: row, index: rowIndex, section }: SectionListRenderItemInfo<GalleryPhoto[], GridSection>) => {
+      // The newest photo of each day is big, with the next two beside it.
+      const lead = rowIndex === 0 && !!section.title && row.length === COLUMNS;
+      const cell = (photo: GalleryPhoto, size: number) => {
           const i = indexOf.get(photo.uri) ?? 0;
           return (
-            <Reveal key={photo.uri} index={i} playKey={filter} distance={8}>
+            <Reveal key={photo.uri} index={i} playKey={filter} distance={14}>
               <PressableScale
                 onPress={() => openPhoto(photo.uri)}
                 pressedScale={0.95}
                 accessibilityRole="button"
                 accessibilityLabel={t('gallery.photoFrom', { when: formatWhen(t, ago, photo.takenAt) })}
-                style={{ width: tile, height: tile }}
+                style={{ width: size, height: size }}
                 testID={`gallery-photo-${i}`}
               >
-                <Thumbnail uri={photo.uri} size={tile} radius={Radius.xs} testID={`gallery-thumb-${i}`} />
+                <Thumbnail uri={photo.uri} size={size} radius={Radius.xs} testID={`gallery-thumb-${i}`} />
                 {isPinned(photo.uri) ? (
                   <View style={styles.starBadge} testID={`gallery-star-${i}`}>
-                    <Icon name="star" size={16} color={Colors.important} fillColor={Colors.importantStar} filled strokeWidth={1.6} />
+                    <Icon name="star" size={20} fillColor={Colors.star} filled strokeWidth={2} />
                   </View>
                 ) : null}
               </PressableScale>
             </Reveal>
           );
-        })}
-      </View>
-    ),
+      };
+      return (
+        <View style={styles.row}>
+          {lead ? (
+            <>
+              {cell(row[0], tile * 2 + GAP)}
+              <View style={styles.side}>
+                {cell(row[1], tile)}
+                {cell(row[2], tile)}
+              </View>
+            </>
+          ) : (
+            row.map(photo => cell(photo, tile))
+          )}
+        </View>
+      );
+    },
     [ago, filter, indexOf, isPinned, openPhoto, t, tile],
+  );
+
+  const awning = (
+    <ScreenHeader
+      place="photos"
+      title={t('gallery.title')}
+      subtitle={syncCount > 0 ? t('gallery.readyCount', { n: syncCount }) : undefined}
+      actions={
+        <IconButton
+          icon="search"
+          label={t('gallery.search')}
+          variant="paper"
+          size={52}
+          onPress={() => navigation.navigate('Pinpointer')}
+          testID="gallery-search"
+        />
+      }
+    >
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chips}
+        accessibilityLabel={t('gallery.filters')}
+        testID="gallery-filters"
+      >
+        {FILTERS.map(f => (
+          <Chip
+            key={f.value}
+            label={t(f.label)}
+            icon={f.icon}
+            selected={filter === f.value}
+            onPress={() => setFilter(f.value)}
+            style={filter === f.value ? undefined : styles.chipOnPaint}
+            testID={`gallery-filter-${f.value}`}
+          />
+        ))}
+      </ScrollView>
+    </ScreenHeader>
   );
 
   const header = (
     <View>
-      <ScreenHeader
-        title={t('gallery.title')}
-        subtitle={syncCount > 0 ? t('gallery.readyCount', { n: syncCount }) : undefined}
-        actions={
-          <IconButton
-            icon="search"
-            label={t('gallery.search')}
-            variant="tonal"
-            onPress={() => navigation.navigate('Pinpointer')}
-            testID="gallery-search"
-          />
-        }
-      />
-
       {isSyncing || isPaused ? (
         <ProgressCard
           title={t('progress.photosTitle')}
@@ -397,7 +438,7 @@ export const GalleryScreen: React.FC = () => {
         <Card style={[styles.gutter, styles.banner]} testID="gallery-limited">
           <View style={styles.bannerRow}>
             <View style={styles.bannerIcon}>
-              <Icon name="photos" size={24} color={Colors.importantInk} strokeWidth={2} />
+              <Icon name="photos" size={26} />
             </View>
             <View style={styles.flex}>
               <AppText variant="bodyStrong">{t('perm.limitedTitle')}</AppText>
@@ -417,33 +458,18 @@ export const GalleryScreen: React.FC = () => {
         </Card>
       ) : null}
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.chips}
-        accessibilityLabel={t('gallery.filters')}
-        testID="gallery-filters"
-      >
-        {FILTERS.map(f => (
-          <Chip
-            key={f.value}
-            label={t(f.label)}
-            icon={f.icon}
-            selected={filter === f.value}
-            onPress={() => setFilter(f.value)}
-            testID={`gallery-filter-${f.value}`}
-          />
-        ))}
-      </ScrollView>
     </View>
   );
 
   if (access === 'denied' || access === 'blocked') {
     return (
-      <Screen testID="gallery-screen">
-        <ScreenHeader title={t('gallery.title')} />
+      <Screen testID="gallery-screen" padTop={false}>
+        <ScreenHeader place="photos" title={t('gallery.title')} />
         <EmptyState
           icon="photos"
+          mood="idle"
+          paint={Places.photos.bg}
+          style={styles.noAccess}
           title={t('onboarding.photosTitle')}
           body={t('onboarding.photosBody')}
           actionLabel={t('onboarding.allowPhotos')}
@@ -473,6 +499,7 @@ export const GalleryScreen: React.FC = () => {
   ) : (
     <EmptyState
       icon={filter === 'important' ? 'star' : filter === 'screenshots' ? 'screenshot' : 'photos'}
+      paint={Places.photos.bg}
       title={t(EMPTY_TITLE[filter])}
       body={t(
         filter === 'all'
@@ -488,8 +515,10 @@ export const GalleryScreen: React.FC = () => {
   );
 
   return (
-    <Screen testID="gallery-screen">
+    <Screen testID="gallery-screen" padTop={false}>
+      {awning}
       <SectionList
+        contentContainerStyle={styles.list}
         sections={sections}
         keyExtractor={row => row.map(p => p.uri).join('|')}
         renderItem={renderRow}
@@ -501,7 +530,7 @@ export const GalleryScreen: React.FC = () => {
         ListFooterComponent={
           loading && shown.length > 0 && !refreshing ? (
             <ActivityIndicator
-              color={Colors.primary}
+              color={Colors.find}
               style={styles.footer}
               accessibilityLabel={t('gallery.loadingMore')}
               testID="gallery-loading-more"
@@ -514,7 +543,7 @@ export const GalleryScreen: React.FC = () => {
         onEndReachedThreshold={0.6}
         refreshControl={
           filter === 'important' ? undefined : (
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[Colors.primary]} />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[Colors.find]} progressViewOffset={Layout.scallop} />
           )
         }
         stickySectionHeadersEnabled={false}
@@ -546,17 +575,21 @@ export const GalleryScreen: React.FC = () => {
 const styles = StyleSheet.create({
   flex: { flex: 1 },
   gutter: { marginHorizontal: GUTTER, marginBottom: Space.md },
-  chips: { paddingHorizontal: GUTTER, paddingVertical: Space.xs, gap: Space.sm },
-  sectionHeader: { marginTop: Space.lg, marginBottom: Space.xs },
-  row: { flexDirection: 'row', gap: GAP, paddingHorizontal: GUTTER, marginBottom: GAP },
-  placeholders: { flexWrap: 'wrap', marginTop: Space.lg },
+  list: { paddingTop: Layout.scallop + Space.md },
+  chips: { paddingHorizontal: GUTTER, paddingTop: Space.xs, paddingBottom: Space.md, gap: Space.sm },
+  chipOnPaint: { borderColor: Colors.outline, borderWidth: Stroke.chip },
+  noAccess: { paddingTop: Space.huge * 2 },
+  sectionHeader: { marginTop: Space.sm, marginBottom: 0, paddingHorizontal: EDGE + Space.xs },
+  row: { flexDirection: 'row', gap: GAP, paddingHorizontal: EDGE, marginBottom: GAP },
+  side: { gap: GAP },
+  placeholders: { flexWrap: 'wrap', marginTop: Space.sm },
   placeholder: { backgroundColor: Colors.sunken, borderRadius: Radius.xs },
   starBadge: {
     position: 'absolute',
     top: Space.xs + 2,
     right: Space.xs + 2,
-    width: 28,
-    height: 28,
+    width: 32,
+    height: 32,
     borderRadius: Radius.pill,
     backgroundColor: Colors.surface,
     alignItems: 'center',
@@ -565,10 +598,10 @@ const styles = StyleSheet.create({
   banner: { gap: Space.md },
   bannerRow: { flexDirection: 'row', gap: Space.md, alignItems: 'flex-start' },
   bannerIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: Radius.xs + 2,
-    backgroundColor: Colors.importantSoft,
+    width: 48,
+    height: 48,
+    borderRadius: Radius.sm,
+    backgroundColor: Paints.haldi.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },

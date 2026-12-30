@@ -1,12 +1,13 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Animated, ScrollView, StyleSheet, View } from 'react-native';
 import { useStrings } from '../../i18n';
-import { Colors, Duration, Ease, GUTTER, Radius, Space } from '../../theme';
+import { Awning } from '../../components/ui';
+import { Colors, Duration, Ease, GUTTER, Layout, PlaceName, Radius, Space, Stroke } from '../../theme';
 import { useReducedMotion } from '../../hooks/useReducedMotion';
 
 /** Width of the active step dot; idle dots are round. */
-const DOT = 8;
-const DOT_ACTIVE = 24;
+const DOT = 10;
+const DOT_ACTIVE = 30;
 
 export interface StepDotsProps {
   /** The step on show, from 0. */
@@ -17,7 +18,7 @@ export interface StepDotsProps {
 }
 
 /**
- * "Step 2 of 4" as dots. The active one is a violet pill that stretches
+ * "Step 2 of 4" as dots. The active one is an ink pill that stretches
  * across from the previous step. TalkBack reads the step in words.
  */
 export const StepDots: React.FC<StepDotsProps> = ({ index, count, from = index }) => {
@@ -52,7 +53,7 @@ export const StepDots: React.FC<StepDotsProps> = ({ index, count, from = index }
       {widths.map((width, i) => (
         <Animated.View
           key={i}
-          style={[styles.dot, { width, backgroundColor: i === index ? Colors.primary : Colors.lineMedium }]}
+          style={[styles.dot, { width, backgroundColor: i === index ? Colors.primary : Colors.line }]}
         />
       ))}
     </View>
@@ -60,8 +61,12 @@ export const StepDots: React.FC<StepDotsProps> = ({ index, count, from = index }
 };
 
 export interface StepFrameProps {
-  /** The row above the content: a back arrow or the language switch. */
+  /** The step's paint: the same one its tab has in the app. */
+  place: PlaceName;
+  /** The row at the top of the awning: a back arrow or the language switch. */
   top?: React.ReactNode;
+  /** The scene painted on the awning. Left out when the words matter more. */
+  art?: React.ReactNode;
   /** Scrolls when the phone's text is large or the screen is short. */
   children: React.ReactNode;
   dots: StepDotsProps;
@@ -73,11 +78,11 @@ export interface StepFrameProps {
 }
 
 /**
- * The frame every first-run step shares: top row, scrolling content, and the
- * dots and buttons pinned to the bottom. The whole step fades and slides in
- * from the side it comes from; with Reduce Motion it just appears.
+ * The frame every first-run step shares: its awning drops in with a scene on
+ * it, the words slide in from the side they come from, and the dots and
+ * buttons stay pinned to the bottom. With Reduce Motion it just appears.
  */
-export const StepFrame: React.FC<StepFrameProps> = ({ top, children, dots, actions, direction = 1, testID }) => {
+export const StepFrame: React.FC<StepFrameProps> = ({ place, top, art, children, dots, actions, direction = 1, testID }) => {
   const reduceMotion = useReducedMotion();
   const progress = useRef(new Animated.Value(reduceMotion ? 1 : 0)).current;
 
@@ -96,39 +101,58 @@ export const StepFrame: React.FC<StepFrameProps> = ({ top, children, dots, actio
     return () => anim.stop();
   }, [progress, reduceMotion]);
 
-  const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [28 * direction, 0] });
+  const translateX = progress.interpolate({ inputRange: [0, 1], outputRange: [46 * direction, 0] });
+
+  // A line above the buttons when there's more to read under them.
+  const [viewport, setViewport] = useState(0);
+  const [height, setHeight] = useState(0);
+  const more = viewport > 0 && height > viewport + 4;
 
   return (
-    <Animated.View style={[styles.root, { opacity: progress, transform: [{ translateX }] }]} testID={testID}>
-      <View style={styles.top}>{top}</View>
+    <View style={styles.root} testID={testID}>
       <ScrollView
         style={styles.scroll}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={styles.page}
         showsVerticalScrollIndicator={false}
         bounces={false}
+        overScrollMode="never"
+        onLayout={e => setViewport(e.nativeEvent.layout.height)}
+        onContentSizeChange={(_, h) => setHeight(h)}
       >
-        {children}
+        <Awning place={place}>
+          <View style={styles.top}>{top}</View>
+          {art ? <View style={styles.art}>{art}</View> : null}
+        </Awning>
+        <Animated.View style={[styles.content, { opacity: progress, transform: [{ translateX }] }]}>{children}</Animated.View>
       </ScrollView>
-      <View style={styles.footer}>
+      <View style={[styles.footer, more ? styles.footerLine : null]}>
         <StepDots {...dots} />
         <View style={styles.actions}>{actions}</View>
       </View>
-    </Animated.View>
+    </View>
   );
 };
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
   top: {
-    minHeight: 56,
-    paddingHorizontal: GUTTER - Space.xs,
+    minHeight: 68,
+    paddingHorizontal: GUTTER,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
   },
   scroll: { flex: 1 },
-  content: { flexGrow: 1, paddingHorizontal: GUTTER + Space.xs, paddingBottom: Space.xl, gap: Space.xl },
-  footer: { paddingHorizontal: GUTTER + Space.xs, paddingTop: Space.sm, paddingBottom: Space.xxl, gap: Space.lg },
+  art: { marginTop: -Space.md, paddingBottom: Space.md },
+  page: { flexGrow: 1 },
+  content: {
+    paddingHorizontal: GUTTER,
+    paddingTop: Layout.scallop + Space.lg,
+    paddingBottom: Space.lg,
+    gap: Space.lg,
+  },
+  footer: { paddingHorizontal: GUTTER, paddingTop: Space.sm, paddingBottom: Space.lg, gap: Space.lg },
+  footerLine: { borderTopWidth: Stroke.chip, borderTopColor: Colors.line },
   actions: { gap: Space.sm },
   dots: { flexDirection: 'row', justifyContent: 'center', gap: Space.sm, paddingVertical: Space.xs },
   dot: { height: DOT, borderRadius: Radius.pill },

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One colour, for Android 13+ themed icons: the pin with its eye cut out. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="0.7"
+        android:scaleY="0.7"
+        android:translateX="31.6"
+        android:translateY="25">
+        <path android:fillColor="#FFFFFF" android:fillType="evenOdd" android:pathData="M32 2C16.5 2 4 14.5 4 30c0 19.5 21 39 25.6 50.2a2.6 2.6 0 0 0 4.8 0C39 69 60 49.5 60 30 60 14.5 47.5 2 32 2z M32,30m-17.5,0a17.5,17.5 0 1,0 35,0a17.5,17.5 0 1,0 -35,0"/>
+        <path android:fillColor="#FFFFFF" android:pathData="M36,33m-9,0a9,9 0 1,0 18,0a9,9 0 1,0 -18,0"/>
+    </group>
+</vector>

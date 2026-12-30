@@ -1,13 +1,14 @@
 import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
-import { Colors, Radius, Space } from '../../theme';
+import { Paints, Radius, Space } from '../../theme';
 import { AppText } from './AppText';
 import { Button } from './Button';
 import { Icon } from './Icon';
 import { IconName } from './iconPaths';
-import { LockOnCorners } from './LockOnCorners';
+import { Pin, PinMood } from './Pin';
 
 export interface EmptyStateProps {
+  /** What is missing: shown on the card the pin stands by. */
   icon: IconName;
   title: string;
   body?: string;
@@ -15,15 +16,19 @@ export interface EmptyStateProps {
   onAction?: () => void;
   secondaryLabel?: string;
   onSecondary?: () => void;
-  /** Keep the corners closing in and out (while still searching). */
+  /** The pin reads along while something is still being looked for. */
   searching?: boolean;
+  /** How the pin feels about it. Default `puzzled` (`thinking` while searching). */
+  mood?: PinMood;
+  /** The card's paint. Default yellow. */
+  paint?: string;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
 /**
- * What a screen shows when there's nothing yet: an icon framed by the
- * lock-on corners, a plain title, one line on what to do, one button.
+ * What a screen shows when there's nothing yet: the pin beside an empty
+ * card, a plain title, one line on what to do, one button.
  */
 export const EmptyState: React.FC<EmptyStateProps> = ({
   icon,
@@ -34,13 +39,17 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   secondaryLabel,
   onSecondary,
   searching = false,
+  mood,
+  paint = Paints.haldi.bg,
   style,
   testID = 'empty-state',
 }) => (
   <View style={[styles.wrap, style]} testID={testID}>
     <View style={styles.art}>
-      <LockOnCorners searching={searching} inset={10} size={22} delay={120} />
-      <Icon name={icon} size={40} color={Colors.primary} strokeWidth={1.75} />
+      <View style={[styles.card, { backgroundColor: paint }]}>
+        <Icon name={icon} size={44} strokeWidth={2} />
+      </View>
+      <Pin size={100} mood={mood ?? (searching ? 'thinking' : 'puzzled')} shadow playful style={styles.pin} />
     </View>
     <AppText variant="heading" align="center" accessibilityRole="header">
       {title}
@@ -61,15 +70,16 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
 
 const styles = StyleSheet.create({
   wrap: { alignItems: 'center', paddingHorizontal: Space.xxl, paddingVertical: Space.xxxl, gap: Space.sm },
-  art: {
-    width: 88,
-    height: 88,
-    borderRadius: Radius.md,
-    backgroundColor: Colors.primarySoft,
+  art: { flexDirection: 'row', alignItems: 'flex-end', marginBottom: Space.lg },
+  card: {
+    width: 92,
+    height: 92,
+    borderRadius: Radius.xs,
     alignItems: 'center',
     justifyContent: 'center',
-    marginBottom: Space.lg,
+    transform: [{ rotate: '-5deg' }],
   },
-  action: { alignSelf: 'center', marginTop: Space.md },
+  pin: { marginLeft: -Space.lg, marginBottom: -Space.sm },
+  action: { alignSelf: 'center', marginTop: Space.lg },
   secondary: { alignSelf: 'center' },
 });

@@ -1,18 +1,22 @@
 import { Easing } from 'react-native';
 
 /**
- * Motion tokens. Rules:
- * - Motion explains what just happened; it never loops for decoration.
- *   Loops are allowed only while work is running (indexing, listening).
- * - Always `useNativeDriver: true` unless animating layout or SVG props.
- * - Reduce Motion (Android "Remove animations") turns every move into an
- *   instant change: use `useReducedMotion()` and `motionDuration()`.
+ * Motion tokens. The shop moves like real things: awnings drop and settle,
+ * boxes land on the shelf, photos pop up, the pen draws. Rules:
+ * - Things arrive with weight (springs) and leave quickly (timing).
+ * - One thing at a time is the star of a screen; the rest just rises in.
+ * - Loops only while work is running (listening, reading). The pin's idle
+ *   glances stop by themselves after a few seconds, to save battery.
+ * - `useNativeDriver: true` for everything except the pen line.
+ * - Reduce Motion (Android "Remove animations") shows the end state at once:
+ *   use `useReducedMotion()` and `motionDuration()`.
  */
 export const Duration = {
   press: 90, // press feedback
   quick: 160, // chips, fades, toasts
-  base: 240, // sheets, results, the search ring
-  slow: 360, // a photo opening, first-run moments
+  base: 260, // results, lists
+  slow: 420, // a photo opening
+  pen: 520, // the red pen circling something
 } as const;
 
 export const Ease = {
@@ -20,20 +24,28 @@ export const Ease = {
   standard: Easing.bezier(0.2, 0, 0, 1),
   /** Leaving the screen. */
   exit: Easing.bezier(0.3, 0, 1, 1),
+  /** A pen stroke: quick through the middle, slowing to close the loop. */
+  pen: Easing.bezier(0.45, 0.05, 0.25, 1),
   linear: Easing.linear,
 } as const;
 
 /** `Animated.spring` configs. */
 export const Spring = {
-  press: { damping: 18, stiffness: 320, mass: 1 },
+  press: { damping: 15, stiffness: 340, mass: 1 },
   gentle: { damping: 18, stiffness: 220, mass: 1 },
+  /** Awnings and tabs: drop, overshoot once, settle. */
+  drop: { damping: 13, stiffness: 190, mass: 1 },
+  /** Photos popping out of a box, the pin landing. */
+  pop: { damping: 10, stiffness: 200, mass: 0.9 },
+  /** Photos on the string: a slow swing. */
+  swing: { damping: 5, stiffness: 60, mass: 1 },
 } as const;
 
-/** Staggered lists: 40ms between items, only the first 8 animate. */
-export const Stagger = { step: 40, max: 8 } as const;
+/** Staggered lists: 45ms between items, only the first 8 animate. */
+export const Stagger = { step: 45, max: 8 } as const;
 
 /** Scale of a pressed card or button. */
-export const PRESS_SCALE = 0.97;
+export const PRESS_SCALE = 0.96;
 
 /** Duration to use, given the user's Reduce Motion setting. */
 export const motionDuration = (ms: number, reduceMotion: boolean): number =>

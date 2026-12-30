@@ -3,5 +3,7 @@
     <style name="AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
         <!-- Customize your theme here. -->
         <item name="android:editTextBackground">@drawable/rn_edit_text_material</item>
+        <!-- Yellow from the first frame, so opening the app doesn't flash white or black. -->
+        <item name="android:windowBackground">@color/ic_launcher_background</item>
     </style>
 </resources>

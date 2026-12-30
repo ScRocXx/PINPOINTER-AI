@@ -2,7 +2,7 @@ import React from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { AppText, Button, Card, Icon, IconButton, Reveal } from './ui';
 import { useStrings } from '../i18n';
-import { Colors, Radius, Space } from '../theme';
+import { Paints, Radius, Space } from '../theme';
 
 export interface PhotoAccessBannerViewProps {
   /** After one try that didn't give all photos: point to Settings instead. */
@@ -29,10 +29,10 @@ export const PhotoAccessBannerView: React.FC<PhotoAccessBannerViewProps> = ({
   const { t } = useStrings();
   return (
     <Reveal style={style} testID={testID}>
-      <Card elevation={inline ? 'rest' : 'raised'} style={styles.card}>
+      <Card elevation={inline ? 'none' : 'raised'} style={styles.card}>
         <View style={styles.row}>
           <View style={styles.badge}>
-            <Icon name="photos" size={22} color={Colors.onPrimarySoft} strokeWidth={2} />
+            <Icon name="photos" size={26} />
           </View>
           <View style={styles.text} accessible accessibilityRole="alert">
             <AppText variant="bodyStrong">{t('perm.limitedTitle')}</AppText>
@@ -60,13 +60,13 @@ const styles = StyleSheet.create({
   card: { gap: Space.md, padding: Space.lg },
   row: { flexDirection: 'row', alignItems: 'flex-start', gap: Space.md },
   badge: {
-    width: 40,
-    height: 40,
-    borderRadius: Radius.xs + 2,
-    backgroundColor: Colors.primarySoft,
+    width: 48,
+    height: 48,
+    borderRadius: Radius.sm,
+    backgroundColor: Paints.gulabi.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },
   text: { flex: 1, gap: Space.xxs },
-  action: { marginLeft: 40 + Space.md },
+  action: { marginLeft: 48 + Space.md },
 });

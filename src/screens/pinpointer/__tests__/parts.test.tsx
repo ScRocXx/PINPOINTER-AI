@@ -77,7 +77,7 @@ describe('ResultItem', () => {
       />,
     );
     expect(screen.getByTestId('result-item-snippet')).toHaveTextContent('Shows: Dog, Grass');
-    // No corners on labels: the word's place isn't known.
+    // No ring on labels: the word's place isn't known.
     expect(screen.queryByTestId('result-item-snippet-measure')).toBeNull();
   });
 
@@ -96,38 +96,38 @@ describe('ResultItem', () => {
 });
 
 describe('MatchedSnippet', () => {
-  it('locks the corners on the first matched word once its width is known', async () => {
-    await render(<MatchedSnippet text="bill for March" terms={['bill']} lockOn />);
-    expect(screen.queryByTestId('matched-snippet-corners')).toBeNull();
+  it('circles the first matched word once its width is known', async () => {
+    await render(<MatchedSnippet text="bill for March" terms={['bill']} circle />);
+    expect(screen.queryByTestId('matched-snippet-ring')).toBeNull();
     expect(screen.getByTestId('matched-snippet-measure', { includeHiddenElements: true })).toHaveTextContent('bill');
 
     await layout('matched-snippet-measure', 38);
-    expect(screen.getByTestId('matched-snippet-corners')).toBeTruthy();
+    expect(screen.getByTestId('matched-snippet-ring')).toBeTruthy();
   });
 
   it('keeps the measuring copy away from screen readers', async () => {
-    await render(<MatchedSnippet text="bill for March" terms={['bill']} lockOn />);
+    await render(<MatchedSnippet text="bill for March" terms={['bill']} circle />);
     expect(screen.queryByText('bill', { exact: true, includeHiddenElements: false })).toBeTruthy();
     const hidden = screen.getByTestId('matched-snippet-measure', { includeHiddenElements: true });
     expect(hidden.props.importantForAccessibility).toBe('no-hide-descendants');
   });
 
-  it('shows no corners when the text does not start with a match', async () => {
-    await render(<MatchedSnippet text="paid the bill" terms={['bill']} lockOn />);
+  it('draws no ring when the text does not start with a match', async () => {
+    await render(<MatchedSnippet text="paid the bill" terms={['bill']} circle />);
     expect(screen.queryByTestId('matched-snippet-measure')).toBeNull();
     expect(screen.getByTestId('highlight-match')).toHaveTextContent('bill');
   });
 
-  it('shows no corners unless asked, or when the word fills the whole line', async () => {
+  it('draws no ring unless asked, or when the word fills the whole line', async () => {
     const { rerender } = await render(<MatchedSnippet text="bill for March" terms={['bill']} />);
     expect(screen.queryByTestId('matched-snippet-measure')).toBeNull();
 
-    await rerender(<MatchedSnippet text="bill for March" terms={['bill']} lockOn />);
+    await rerender(<MatchedSnippet text="bill for March" terms={['bill']} circle />);
     await act(async () => {
       fireEvent(screen.getByTestId('matched-snippet'), 'layout', { nativeEvent: { layout: { width: 40, height: 24, x: 0, y: 0 } } });
     });
     await layout('matched-snippet-measure', 40);
-    expect(screen.queryByTestId('matched-snippet-corners')).toBeNull();
+    expect(screen.queryByTestId('matched-snippet-ring')).toBeNull();
   });
 });
 

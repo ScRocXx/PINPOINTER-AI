@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Image, Modal, ScrollView, Share, StyleSheet, TextInput, Vibration, View } from 'react-native';
+import { Animated, Easing, Image, Modal, ScrollView, Share, StyleSheet, TextInput, Vibration, View } from 'react-native';
 import { RouteProp, useNavigation, useRoute } from '@react-navigation/native';
 import { StackNavigationProp } from '@react-navigation/stack';
 import { launchCamera, launchImageLibrary } from 'react-native-image-picker';
@@ -9,18 +9,20 @@ import {
   AppText,
   Button,
   Card,
-  Icon,
   IconButton,
   ListRow,
-  LockOnCorners,
+  PenRing,
+  Pin,
   PressableScale,
   Reveal,
   Screen,
+  ScreenHeader,
   SectionHeader,
   Tag,
   useToast,
 } from '../components/ui';
-import { Colors, Elevation, GUTTER, MAX_FONT_SCALE, Radius, Space, Touch, Type } from '../theme';
+import { Colors, GUTTER, Layout, MAX_FONT_SCALE, Paints, Radius, Space, Stroke, Type } from '../theme';
+import { useReducedMotion } from '../hooks/useReducedMotion';
 import { useStrings } from '../i18n';
 import { RootStackParamList } from '../navigation/types';
 import { analyzeImage } from '../utils/VisionPipeline';
@@ -184,34 +186,28 @@ export const SmartClipboardScreen: React.FC = () => {
   const words = countWords(text);
 
   return (
-    <Screen padBottom testID="scan-screen">
-      <View style={styles.header}>
-        <IconButton icon="close" label={t('common.close')} onPress={close} style={styles.close} testID="scan-close" />
-        <AppText variant="heading" accessibilityRole="header" align="center" numberOfLines={2} style={styles.flex}>
-          {t('scan.title')}
-        </AppText>
-        <View style={styles.headerSpacer} />
-      </View>
+    <Screen padTop={false} padBottom testID="scan-screen">
+      <ScreenHeader
+        place="scan"
+        size="compact"
+        title={t('scan.title')}
+        actions={<IconButton icon="close" label={t('common.close')} variant="paper" size={52} onPress={close} testID="scan-close" />}
+      />
 
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" testID="scan-scroll">
         {phase === 'start' ? (
           <>
             <Reveal>
-              <View style={[styles.stage, styles.stageStart]} testID="scan-start">
-                <View style={styles.startFrame}>
-                  <LockOnCorners size={30} thickness={4} radius={12} inset={0} delay={160} />
-                  <Icon name="readText" size={56} color={Colors.primary} strokeWidth={1.6} />
-                </View>
+              <View style={styles.start} testID="scan-start">
+                <ScanArt />
               </View>
             </Reveal>
-            <AppText variant="body" color="textSecondary" style={styles.intro}>
+            <AppText variant="body" color="textSecondary">
               {t('scan.intro')}
             </AppText>
-            <View style={styles.tags}>
-              <Tag label={t('scan.languages')} tone="bank" icon="language" />
-            </View>
+            <Tag label={t('scan.languages')} tone="neutral" icon="language" />
             <View style={styles.actions}>
-              <Button label={t('scan.takePhoto')} icon="camera" variant="beam" block onPress={takePhoto} testID="scan-camera" />
+              <Button label={t('scan.takePhoto')} icon="camera" variant="find" block onPress={takePhoto} testID="scan-camera" />
               <Button label={t('scan.pickPhoto')} icon="photos" variant="secondary" block onPress={pickPhoto} testID="scan-gallery" />
             </View>
 
@@ -238,6 +234,7 @@ export const SmartClipboardScreen: React.FC = () => {
         ) : null}
 
         {phase !== 'start' && imageUri ? (
+          <View>
           <PressableScale
             onPress={() => setPhotoOpen(true)}
             pressedScale={0.985}
@@ -249,28 +246,19 @@ export const SmartClipboardScreen: React.FC = () => {
           >
             <Image source={{ uri: imageUri }} style={StyleSheet.absoluteFill} resizeMode="cover" testID="scan-photo-image" />
             {phase === 'noText' || phase === 'error' ? <View style={styles.dim} /> : null}
-            {phase === 'reading' || phase === 'text' ? (
-              <View style={styles.lockArea} pointerEvents="none">
-                <LockOnCorners
-                  key={phase}
-                  searching={phase === 'reading'}
-                  size={30}
-                  thickness={4}
-                  radius={12}
-                  inset={0}
-                  testID="scan-lock"
-                />
-              </View>
-            ) : null}
+            {phase === 'reading' ? <ReadingLight /> : null}
           </PressableScale>
+          {phase === 'text' ? <Pin size={76} mood="found" delay={120} style={styles.landed} testID="scan-found" /> : null}
+          </View>
         ) : null}
 
         {phase === 'reading' ? (
           <View style={styles.reading} accessibilityLiveRegion="polite" testID="scan-reading">
-            <AppText variant="bodyStrong" align="center">
+            <Pin size={72} mood="thinking" shadow />
+            <AppText variant="heading" align="center">
               {t('scan.reading')}
             </AppText>
-            <Tag label={t('scan.languages')} tone="bank" icon="language" />
+            <Tag label={t('scan.languages')} tone="neutral" icon="language" />
           </View>
         ) : null}
 
@@ -278,7 +266,7 @@ export const SmartClipboardScreen: React.FC = () => {
           <>
             <Reveal index={0}>
               <View style={styles.tags}>
-                <Tag label={t('scan.languages')} tone="bank" icon="language" />
+                <Tag label={t('scan.languages')} tone="neutral" icon="language" />
                 <Tag
                   label={words === 1 ? t('scan.oneWord') : t('scan.words', { n: words })}
                   tone="found"
@@ -288,7 +276,7 @@ export const SmartClipboardScreen: React.FC = () => {
               </View>
             </Reveal>
             <Reveal index={1}>
-              <Card style={styles.textCard} testID="scan-text-card">
+              <View style={styles.textCard} testID="scan-text-card">
                 <AppText variant="heading" accessibilityRole="header">
                   {t('scan.textFound')}
                 </AppText>
@@ -300,14 +288,15 @@ export const SmartClipboardScreen: React.FC = () => {
                   textAlignVertical="top"
                   accessibilityLabel={t('scan.textLabel')}
                   maxFontSizeMultiplier={MAX_FONT_SCALE}
-                  selectionColor={Colors.primary}
+                  selectionColor={Colors.marker}
+                  cursorColor={Colors.find}
                   style={styles.textInput}
                   testID="scan-text"
                 />
                 <AppText variant="small" color="textMuted">
                   {t('scan.editHint')}
                 </AppText>
-              </Card>
+              </View>
             </Reveal>
             <Reveal index={2}>
               <View style={styles.actions}>
@@ -330,9 +319,7 @@ export const SmartClipboardScreen: React.FC = () => {
         {phase === 'noText' || phase === 'error' ? (
           <Reveal>
             <View style={styles.outcome} accessibilityLiveRegion="polite" testID={phase === 'noText' ? 'scan-no-text' : 'scan-error'}>
-              <View style={styles.outcomeIcon}>
-                <Icon name={phase === 'noText' ? 'readText' : 'alert'} size={30} color={Colors.textSecondary} strokeWidth={1.8} />
-              </View>
+              <Pin size={88} mood="puzzled" shadow playful style={styles.outcomePin} />
               <AppText variant="heading" align="center" accessibilityRole="header">
                 {t(phase === 'noText' ? 'scan.noTextTitle' : 'scan.errorTitle')}
               </AppText>
@@ -383,59 +370,105 @@ const PhotoModal: React.FC<{ uri: string | null; onClose: () => void }> = ({ uri
   );
 };
 
-const STAGE_HEIGHT = 236;
+/** A yellow light passing down the photo while it's being read. */
+const ReadingLight: React.FC = () => {
+  const reduceMotion = useReducedMotion();
+  const y = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    if (reduceMotion) {
+      y.setValue(0.5);
+      return;
+    }
+    const sweep = (toValue: number) =>
+      Animated.timing(y, { toValue, duration: 1100, easing: Easing.inOut(Easing.quad), useNativeDriver: true });
+    const loop = Animated.loop(Animated.sequence([sweep(1), sweep(0)]));
+    loop.start();
+    return () => loop.stop();
+  }, [reduceMotion, y]);
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        styles.light,
+        { transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [-LIGHT / 2, STAGE_HEIGHT - LIGHT / 2] }) }] },
+      ]}
+      testID="scan-light"
+    />
+  );
+};
+
+/** What Scan does, drawn: a letter on the desk, the amount circled, the pin reading it. */
+const ScanArt: React.FC = () => (
+  <View style={styles.desk} importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+    <View style={styles.letter}>
+      <View style={styles.letterHead} />
+      {(['92%', '100%', '78%'] as const).map(w => (
+        <View key={w} style={[styles.letterLine, { width: w }]} />
+      ))}
+      <View style={styles.amount}>
+        <AppText variant="sign" maxFontSizeMultiplier={1}>
+          ₹ 1,240
+        </AppText>
+        <PenRing inset={2} insetX={12} thickness={4} delay={700} />
+      </View>
+      <View style={[styles.letterLine, styles.letterLast]} />
+    </View>
+    <Pin size={112} mood="found" delay={250} shadow style={styles.deskPin} />
+  </View>
+);
+
+const STAGE_HEIGHT = 250;
+const LIGHT = 54;
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: Space.sm,
-    paddingHorizontal: GUTTER - Space.xs,
-    paddingTop: Space.sm,
-    paddingBottom: Space.md,
-  },
-  close: { backgroundColor: Colors.surface, ...Elevation.rest },
-  headerSpacer: { width: Touch.min },
-  content: { paddingHorizontal: GUTTER, paddingBottom: Space.huge, gap: Space.lg },
+  content: { paddingHorizontal: GUTTER, paddingTop: Layout.scallop + Space.xl, paddingBottom: Space.huge, gap: Space.lg },
   stage: {
     height: STAGE_HEIGHT,
-    borderRadius: Radius.md,
+    borderRadius: Radius.sm,
     overflow: 'hidden',
     backgroundColor: Colors.sunken,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stageStart: { backgroundColor: Colors.primarySoft },
-  startFrame: { width: 196, height: 150, alignItems: 'center', justifyContent: 'center' },
-  lockArea: { ...StyleSheet.absoluteFillObject, margin: Space.lg },
-  dim: { ...StyleSheet.absoluteFillObject, backgroundColor: Colors.canvas, opacity: 0.45 },
-  intro: { marginTop: -Space.xs },
+  light: { position: 'absolute', left: 0, right: 0, top: 0, height: LIGHT, backgroundColor: Colors.marker, opacity: 0.62 },
+  landed: { position: 'absolute', right: Space.lg, bottom: -Space.md },
+  start: { borderRadius: Radius.sm, overflow: 'hidden' },
+  desk: { height: STAGE_HEIGHT, backgroundColor: Paints.santra.bg, alignItems: 'center', overflow: 'hidden' },
+  letter: {
+    position: 'absolute',
+    top: 26,
+    width: 206,
+    height: 270,
+    backgroundColor: Colors.surface,
+    borderRadius: 3,
+    padding: Space.xl,
+    gap: Space.md,
+    transform: [{ rotate: '-4deg' }, { translateX: -34 }],
+  },
+  letterHead: { width: '58%', height: 14, borderRadius: 3, backgroundColor: Paints.neel.deep },
+  letterLine: { height: 7, borderRadius: 3, backgroundColor: Colors.line },
+  letterLast: { width: '60%' },
+  amount: { alignSelf: 'flex-start', marginLeft: Space.lg, marginVertical: Space.sm },
+  deskPin: { position: 'absolute', right: 40, bottom: 34 },
+  dim: { ...StyleSheet.absoluteFillObject, backgroundColor: Colors.canvas, opacity: 0.55 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: Space.sm },
   actions: { gap: Space.md },
   clipsHeader: { marginHorizontal: -GUTTER, marginTop: Space.sm, marginBottom: -Space.sm },
-  reading: { alignItems: 'center', gap: Space.md, paddingTop: Space.sm },
+  reading: { alignItems: 'center', gap: Space.md, paddingTop: Space.lg },
   textCard: { gap: Space.sm },
   textInput: {
     ...Type.body,
     color: Colors.text,
     minHeight: 120,
-    padding: Space.md,
-    borderRadius: Radius.sm,
-    borderWidth: 1.5,
-    borderColor: Colors.line,
-    backgroundColor: Colors.canvas,
+    padding: Space.lg,
+    borderRadius: Radius.md,
+    borderWidth: Stroke.ink,
+    borderColor: Colors.outline,
+    backgroundColor: Colors.surface,
   },
-  outcome: { alignItems: 'center', gap: Space.sm, paddingTop: Space.sm },
-  outcomeIcon: {
-    width: 64,
-    height: 64,
-    borderRadius: Radius.pill,
-    backgroundColor: Colors.sunken,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: Space.xs,
-  },
+  outcome: { alignItems: 'center', gap: Space.sm, paddingTop: Space.lg },
+  outcomePin: { marginBottom: Space.md },
   outcomeActions: { alignSelf: 'stretch', marginTop: Space.lg },
   night: { flex: 1, backgroundColor: Colors.night, justifyContent: 'center' },
   nightImage: { width: '100%', height: '80%' },

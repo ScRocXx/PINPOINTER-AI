@@ -16,50 +16,50 @@ export const Space = {
 /** Left and right padding of every screen. */
 export const GUTTER = Space.xl;
 
-/** Corner radii. */
+/** Corner radii. Painted things have nearly square corners; tappable things are rounder. */
 export const Radius = {
-  xs: 10, // small badges, thumbnails inside rows
-  sm: 16, // buttons, fields, thumbnails
-  md: 22, // cards
-  lg: 28, // sheets
-  pill: 999, // chips, tags, round buttons
+  xs: 6, // photos, boxes, tags
+  sm: 12, // result photos, notes
+  md: 16, // buttons, the search field
+  lg: 26, // sheets
+  pill: 999, // chips, round buttons
+} as const;
+
+/** Border widths. `ink` is the painted outline of fields and buttons. */
+export const Stroke = {
+  hair: 1,
+  chip: 1.5,
+  ink: 2.5,
 } as const;
 
 /**
- * Touch targets. Main actions are 56dp (bigger than Android's 48dp, for
+ * Touch targets. Main actions are 60dp (bigger than Android's 48dp, for
  * unsteady hands); nothing tappable is smaller than 48dp.
  */
 export const Touch = {
   min: 48,
-  comfortable: 56,
-  fab: 62,
+  comfortable: 60,
+  fab: 66,
 } as const;
-
-/** @deprecated Use `Touch.comfortable`. Kept for the drafted tokens. */
-export const TOUCH_MIN = Touch.comfortable;
 
 /** Extra hit area for small visuals inside a 48dp+ target. */
 export const HIT_SLOP = { top: 12, bottom: 12, left: 12, right: 12 } as const;
 
 /**
- * Shadows, tinted violet instead of grey-black.
- * - rest: cards and rows
- * - raised: the search field, sheets, floating cards
- * - glow: the Scan button only
- * `boxShadow` needs Android 9+; older phones show no shadow, so cards also
- * keep a hairline border where separation matters.
+ * Paint is flat. Only things that float over the page (sheets, toasts, the
+ * notice above the tab bar) have a shadow, and only one kind.
  */
-export const Elevation: Record<'none' | 'rest' | 'raised' | 'glow', ViewStyle> = {
+export const Elevation: Record<'none' | 'raised', ViewStyle> = {
   none: {},
-  rest: { boxShadow: '0px 1px 2px rgba(22, 19, 31, 0.07)' },
-  raised: { boxShadow: '0px 8px 24px rgba(54, 38, 140, 0.12)' },
-  glow: { boxShadow: '0px 10px 24px rgba(90, 63, 224, 0.34)' },
+  raised: { boxShadow: '0px 6px 20px rgba(29, 23, 18, 0.2)' },
 };
 
 /** Fixed sizes shared by several screens. */
 export const Layout = {
-  tabBarHeight: 72, // plus the bottom safe-area inset
-  headerHeight: 56,
-  searchFieldHeight: 60,
+  tabBarHeight: 74, // plus the bottom safe-area inset
+  headerHeight: 60,
+  searchFieldHeight: 66,
   thumbnail: 112,
+  /** How far the awning's scallops hang over the page. */
+  scallop: 13,
 } as const;
