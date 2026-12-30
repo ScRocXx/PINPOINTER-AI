@@ -3,6 +3,9 @@
  */
 module.exports = {
   project: {
+    android: {
+      packageName: 'com.pinpointer.app',
+    },
     ios: {
       automaticPodsInstallation: true,
     },
