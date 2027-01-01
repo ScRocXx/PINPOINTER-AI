@@ -83,8 +83,8 @@ allprojects { p -> p.repositories.all { repo ->
 ```bash
 NODE_USE_ENV_PROXY=1 npm ci        # also downloads the sherpa-onnx AAR and the speech model
 python3 -m venv /opt/venv-clip && /opt/venv-clip/bin/pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
-/opt/venv-clip/bin/pip install -q open_clip_torch timm onnx onnxruntime onnxscript pillow
-HF_HUB_DISABLE_XET=1 /opt/venv-clip/bin/python scripts/export_mobileclip.py   # CLIP models; then rm -rf /opt/venv-clip ~/.cache/huggingface ~/.cache/pip
+/opt/venv-clip/bin/pip install -q open_clip_torch timm onnx onnxruntime==1.27.0 pillow
+HF_HUB_DISABLE_XET=1 /opt/venv-clip/bin/python scripts/export_photo_model.py   # photo search model; then rm -rf /opt/venv-clip ~/.cache/huggingface ~/.cache/pip
 npx tsc --noEmit && npm run lint && npx jest --silent
 cd android && ./gradlew assembleRelease -PpinpointerAbis=x86_64   # emulator build, debug-signed, ~350 MB; first build ~15 min
 ```

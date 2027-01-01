@@ -126,8 +126,8 @@ const check = () => {
 const build = () => {
   const flagFile = path.join(REPO, 'src', 'bench', 'benchFlag.ts');
   const original = fs.readFileSync(flagFile, 'utf8');
-  const clip = path.join(REPO, 'android', 'app', 'src', 'main', 'assets', 'models', 'clip', 'text_encoder_int8.onnx');
-  if (!fs.existsSync(clip)) say('WARNING: the CLIP models are not in android/app/src/main/assets/models/clip: photo search will be off in this build (scripts/export_mobileclip.py makes them).');
+  const clip = path.join(REPO, 'android', 'app', 'src', 'main', 'assets', 'models', 'photo', 'text_encoder_int8.onnx');
+  if (!fs.existsSync(clip)) say('WARNING: the photo model is not in android/app/src/main/assets/models/photo: photo search will be off in this build (scripts/export_photo_model.py makes it).');
   let abis = 'arm64-v8a,armeabi-v7a';
   try {
     if (sh('getprop ro.kernel.qemu', { allowFail: true, quiet: true }) === '1') abis += ',x86_64';

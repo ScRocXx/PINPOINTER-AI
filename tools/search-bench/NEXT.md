@@ -24,10 +24,10 @@ FINDINGS.md). What's left is running it on the owner's phone.
 
 1. **Build in the cloud session** with the environment's `build-apk`
    (setup script). It installs the JDK, SDK and NDK on first use, exports the
-   CLIP models into `android/app/src/main/assets/models/clip/` (gitignored),
+   photo model into `android/app/src/main/assets/models/photo/` (gitignored),
    and builds arm64 into `/tmp/apk-out`.
    - `build-apk release smart-main`: the normal app. Check the APK holds
-     `assets/models/clip/*.onnx` (`unzip -l`).
+     `assets/models/photo/*.onnx` (`unzip -l`).
    - Bench APK: set `BENCH_BUILD = true` in `src/bench/benchFlag.ts`, run
      `build-apk release smart-main` again (it builds the working tree), rename
      the output `PinPointer-bench-…apk`, then `git checkout

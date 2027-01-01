@@ -9,7 +9,7 @@
 
 | Decision | Choice | Rationale |
 |:---|:---|:---|
-| **Embedding Model** | MobileCLIP2-S0 (INT8 ONNX) | Best Pareto: ~43MB, ~50ms image / ~20ms text on Android CPU. Proven by Ente Photos in production. |
+| **Embedding Model** | MobileCLIP2-S0 (INT8 ONNX) | Best Pareto: ~43MB, ~50ms image / ~20ms text on Android CPU. Proven by Ente Photos in production. **Replaced in January 2027** by Meta's PE-Core-S16 (Apache 2.0): MobileCLIP2's licence is for research only and doesn't allow use in a product. |
 | **Vector Database** | sqlite-vec via op-sqlite | Compiles directly into op-sqlite via `sqliteVec: true`. Brute-force scan fast enough for <50k photos. |
 | **Search Architecture** | Two-Tiered Hybrid (FTS5 primary + Vector secondary) | FTS5 exact text matches get 2× RRF weight. Solves "Tiger vs Cat" problem — searching "cat" finds screenshots with text "cat", not tiger photos. |
 | **Vector Quantization** | INT8 (1 byte/dim, 512 bytes/photo) | Keeps 50k-photo galleries under 45ms scan. Float32 busts the 100ms budget at scale. |

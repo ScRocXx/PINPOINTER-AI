@@ -113,7 +113,7 @@ const quantile = (xs, p) => {
   return s[Math.min(s.length - 1, Math.floor(p * s.length))];
 };
 
-const SWEEP = [0.04, 0.06, 0.08, 0.1, 0.12, 0.13, 0.14, 0.15, 0.16, 0.18, 0.2, 0.24];
+const SWEEP = [0.04, 0.06, 0.07, 0.08, 0.09, 0.1, 0.11, 0.12, 0.13, 0.14, 0.15, 0.16, 0.18, 0.2, 0.24];
 // The app's own cutoff, read from src/database/vectors.ts so the "(now)" row stays right.
 const APP_GAP = Number((fs.readFileSync(path.join(__dirname, '..', '..', 'src', 'database', 'vectors.ts'), 'utf8').match(/STAND_OUT_GAP = ([0-9.]+)/) || [])[1]);
 const rows = [];
