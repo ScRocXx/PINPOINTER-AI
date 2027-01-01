@@ -12,7 +12,7 @@
  *    and Scan;
  *  - CLIP's image model (MobileCLIPModule's vision session), for a photo's
  *    vector ("find photos of a dog");
- *  - the voice model (Whisper, or the Hindi model; SherpaOnnxModule).
+ *  - the voice model (TinyASR, or the Hindi model; SherpaOnnxModule).
  *
  * The rules:
  *

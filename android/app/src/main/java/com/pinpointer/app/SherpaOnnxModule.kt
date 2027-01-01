@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.SystemClock
+import android.util.Log
 import androidx.core.app.ActivityCompat
 import com.facebook.react.bridge.*
 import com.facebook.react.modules.core.DeviceEventManagerModule
@@ -16,13 +18,15 @@ import kotlin.concurrent.thread
 
 /**
  * On-device speech to text, in the app's language:
- *  - English: Whisper base.en (OfflineRecognizer), about 160 MB.
- *  - Hindi: indic-lekhan, a small streaming Zipformer transducer (about 28 MB,
- *    CC BY 4.0, see models/hindi/NOTICE.txt). It is fed the whole recording at
- *    the end, like Whisper, and listens for the Hindi words of the person's own
- *    papers and for the app's built-in search words (hotwords, `setHotwords`).
+ *  - English: TinyASR (TinyAsr.kt), a 38 MB model. It gets the whole recording
+ *    at the end.
+ *  - Hindi: indic-lekhan through sherpa-onnx, a small streaming Zipformer
+ *    transducer (about 28 MB, CC BY 4.0, see models/hindi/NOTICE.txt). It gets
+ *    the whole recording at the end too, and listens for the Hindi words of the
+ *    person's own papers and for the app's built-in search words (hotwords,
+ *    `setHotwords`).
  * Only one model is in memory at a time: `initSTT` with the other language
- * frees the first.
+ * frees the first. (The module keeps the name it had when sherpa-onnx ran both.)
  */
 class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBaseJavaModule(reactContext) {
 
@@ -75,27 +79,14 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
             return ((db - MIN_DB) / (MAX_DB - MIN_DB)).coerceIn(0.0, 1.0)
         }
 
-        private var nativeLibLoaded = false
-
-        init {
-            try {
-                System.loadLibrary("sherpa-onnx-jni")
-                nativeLibLoaded = true
-            } catch (e: UnsatisfiedLinkError) {
-                android.util.Log.e("SherpaOnnxModule", "Failed to load native library: ${e.message}")
-                nativeLibLoaded = false
-            } catch (e: Exception) {
-                android.util.Log.e("SherpaOnnxModule", "Unexpected error loading native library: ${e.message}")
-                nativeLibLoaded = false
-            }
-        }
+        private const val TAG = "SherpaOnnxModule"
     }
 
     // ─── STT State ─────────────────────────────────────────────────────
     /** Held while a model loads, is freed or decodes: never freed under a running decode. */
     private val modelLock = Any()
-    /** English (Whisper). */
-    private var recognizer: OfflineRecognizer? = null
+    /** English (TinyASR). */
+    private val english = TinyAsr()
     /** Hindi (indic-lekhan). */
     private var hindiRecognizer: OnlineRecognizer? = null
     /** "en" or "hi" once a model is loaded. */
@@ -126,10 +117,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
      */
     @ReactMethod
     fun initSTT(language: String?, promise: Promise) {
-        if (!nativeLibLoaded) {
-            promise.reject("NATIVE_LIB_ERROR", "sherpa-onnx native library failed to load")
-            return
-        }
         val lang = if (language == "hi") "hi" else "en"
         // H4 fix: prevent re-entry leak — the model for this language is loaded already
         if (isSTTReady && loadedLanguage == lang) {
@@ -138,28 +125,29 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
         }
         thread {
             try {
+                val startedAt = SystemClock.elapsedRealtime()
                 synchronized(modelLock) {
                     releaseModels()
-                    if (lang == "hi") loadHindi() else loadWhisper()
+                    if (lang == "hi") loadHindi() else english.load(reactApplicationContext.assets)
                     loadedLanguage = lang
                     isSTTReady = true
                 }
-                android.util.Log.i("SherpaOnnxModule", "STT initialized successfully ($lang)")
+                Log.i(TAG, "STT initialized successfully ($lang) in ${SystemClock.elapsedRealtime() - startedAt} ms")
                 promise.resolve(true)
             } catch (e: Throwable) {
-                // Catch Throwable (not just Exception) to handle OutOfMemoryError
-                // from loading the ~154 MB whisper model
+                // Catch Throwable (not just Exception): a native library that
+                // can't be loaded and too little memory are Errors.
                 isSTTReady = false
                 loadedLanguage = null
-                android.util.Log.e("SherpaOnnxModule", "STT init failed: ${e.javaClass.name}: ${e.message}", e)
+                Log.e(TAG, "STT init failed: ${e.javaClass.name}: ${e.message}", e)
                 promise.reject("STT_INIT_ERROR", "Failed to init STT: ${e.message}", if (e is Exception) e else Exception(e))
             }
         }
     }
 
     /**
-     * Frees the loaded speech model (Whisper is ~530 MB of RAM once loaded) unless
-     * a recording is running. Resolves true when nothing is loaded afterwards.
+     * Frees the loaded speech model unless a recording is running. Resolves true
+     * when nothing is loaded afterwards.
      * JS calls it after a few idle minutes (services/SpeechModel.ts).
      */
     @ReactMethod
@@ -177,44 +165,9 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
         isSTTReady = false
         loadedLanguage = null
         hotwordsUsable = false
-        try { recognizer?.release() } catch (_: Exception) {}
+        try { english.release() } catch (_: Exception) {}
         try { hindiRecognizer?.release() } catch (_: Exception) {}
-        recognizer = null
         hindiRecognizer = null
-    }
-
-    private fun loadWhisper() {
-        val whisperConfig = OfflineWhisperModelConfig(
-            encoder = "models/whisper/base.en-encoder.int8.onnx",
-            decoder = "models/whisper/base.en-decoder.int8.onnx",
-            language = "en",
-            task = "transcribe",
-            tailPaddings = -1
-        )
-
-        val modelConfig = OfflineModelConfig(
-            whisper = whisperConfig,
-            tokens = "models/whisper/base.en-tokens.txt",
-            numThreads = 2,
-            debug = false,
-            provider = "cpu",
-            modelType = "whisper"
-        )
-
-        val featConfig = FeatureConfig(
-            sampleRate = SAMPLE_RATE,
-            featureDim = 80
-        )
-
-        val config = OfflineRecognizerConfig(
-            featConfig = featConfig,
-            modelConfig = modelConfig
-        )
-
-        recognizer = OfflineRecognizer(
-            assetManager = reactApplicationContext.assets,
-            config = config
-        )
     }
 
     private fun assetText(path: String): String? = try {
@@ -249,7 +202,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
                 modelingUnit = if (withVocab) "bpe" else "",
                 bpeVocab = if (withVocab) HINDI_VOCAB else "",
             ),
-            // The whole recording is decoded at the end, like Whisper: no endpoints.
+            // The whole recording is decoded at the end: no endpoints.
             enableEndpoint = false,
             decodingMethod = if (withVocab) "modified_beam_search" else "greedy_search",
             maxActivePaths = 4,
@@ -257,7 +210,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
         )
         hindiRecognizer = OnlineRecognizer(assetManager = reactApplicationContext.assets, config = config)
         hotwordsUsable = withVocab
-        if (!withVocab) android.util.Log.w("SherpaOnnxModule", "No usable $HINDI_VOCAB: Hindi without hotwords")
+        if (!withVocab) Log.w(TAG, "No usable $HINDI_VOCAB: Hindi without hotwords")
     }
 
     /**
@@ -281,19 +234,6 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
         }
     }
 
-    /** Whisper reads the whole recording at once. */
-    private fun transcribeEnglish(rec: OfflineRecognizer, samples: FloatArray): String {
-        // C5 fix: stream in try/finally to prevent native leak
-        val stream = rec.createStream()
-        try {
-            stream.acceptWaveform(samples, sampleRate = SAMPLE_RATE)
-            rec.decode(stream)
-            return rec.getResult(stream)?.text ?: ""
-        } finally {
-            stream.release()
-        }
-    }
-
     /** The Hindi model is fed the whole recording, then a second of silence so it finishes the last word. */
     private fun transcribeHindi(rec: OnlineRecognizer, samples: FloatArray): String {
         val stream = rec.createStream(if (hotwordsUsable) hotwords else "")
@@ -310,7 +250,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
 
     @ReactMethod
     fun startRecognition(promise: Promise) {
-        if (!isSTTReady || (recognizer == null && hindiRecognizer == null)) {
+        if (!isSTTReady) {
             promise.reject("STT_NOT_READY", "STT is not initialized yet")
             return
         }
@@ -363,7 +303,7 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
                             data.write(buffer, 0, bytesRead)
                         }
                         // The real mic level for the "Listening…" meter, a few times a second.
-                        val now = android.os.SystemClock.elapsedRealtime()
+                        val now = SystemClock.elapsedRealtime()
                         if (now - lastLevelAt >= LEVEL_INTERVAL_MS) {
                             lastLevelAt = now
                             val level = micLevel(buffer, bytesRead)
@@ -418,13 +358,13 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
                 }
 
                 // C5 fix: decode under the model lock, so the model can't be freed underneath
+                val startedAt = SystemClock.elapsedRealtime()
                 val text = synchronized(modelLock) {
-                    val english = recognizer
                     val hindi = hindiRecognizer
                     when {
                         destroyed -> null
-                        loadedLanguage == "hi" && hindi != null -> transcribeHindi(hindi, floatArray)
-                        english != null -> transcribeEnglish(english, floatArray)
+                        hindi != null -> transcribeHindi(hindi, floatArray)
+                        english.isLoaded -> english.transcribe(floatArray)
                         else -> null
                     }
                 }
@@ -432,6 +372,8 @@ class SherpaOnnxModule(reactContext: ReactApplicationContext) : ReactContextBase
                     promise.reject("STT_NOT_READY", "Recognizer destroyed")
                     return@thread
                 }
+                // How long it took, never what was said.
+                Log.i(TAG, "${floatArray.size * 1000L / SAMPLE_RATE} ms of sound heard in ${SystemClock.elapsedRealtime() - startedAt} ms")
 
                 val args = Arguments.createMap().apply {
                     putArray("value", Arguments.createArray().apply { pushString(text) })

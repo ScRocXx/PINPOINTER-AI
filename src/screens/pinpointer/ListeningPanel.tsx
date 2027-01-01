@@ -9,7 +9,7 @@ import { subscribeMicLevel } from '../../utils/MicLevel';
 export interface ListeningPanelProps {
   /** Recording: the rings follow the voice and a tap stops. */
   listening: boolean;
-  /** Recording ended; Whisper is turning it into words. */
+  /** Recording ended; the speech model is turning it into words. */
   understanding: boolean;
   onStop: () => void;
   testID?: string;

@@ -42,6 +42,6 @@ describe('the photo search model\'s licence', () => {
 
   test('the old model (Apple\'s MobileCLIP, research only) can\'t ship from a leftover models/clip folder', () => {
     const gradle = fs.readFileSync(path.join(ANDROID_APP, 'build.gradle'), 'utf8');
-    expect(gradle).toMatch(/ignoreAssetsPattern\s+"[^"]*:!clip"/);
+    expect(gradle).toMatch(/ignoreAssetsPattern\s+"[^"]*:!clip[:"]/);
   });
 });

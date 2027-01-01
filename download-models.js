@@ -1,10 +1,11 @@
 /**
- * download-models.js — Build-time script to download the sherpa-onnx AAR and speech model.
+ * download-models.js — Build-time script to download the sherpa-onnx AAR and the speech models.
  * 
  * Downloads:
- *   1. sherpa-onnx Android AAR
- *   2. Whisper Base (English, INT8 quantized) for STT. Only the three files
- *      the app loads are kept (161 MB); the rest of the archive is removed.
+ *   1. sherpa-onnx Android AAR (it runs the Hindi model)
+ *   2. TinyASR's English model and the speech detector it uses (40 MB), pinned
+ *      to one revision and checked against SHA-256 sums. Its library is in
+ *      android/app/src/main/jniLibs (made by android/tinyasr/build.sh).
  *   3. indic-lekhan (Hindi streaming transducer, INT8, 640 ms chunks) for
  *      Hindi voice search: about 28 MB, pinned to one revision and checked
  *      against SHA-256 sums. Its bpe.vocab (for hotwords) is made here from
@@ -24,6 +25,7 @@ const fs = require('fs');
 const https = require('https');
 const http = require('http');
 const path = require('path');
+const zlib = require('zlib');
 const { execSync } = require('child_process');
 
 // ─── Configuration ──────────────────────────────────────────────────
@@ -36,8 +38,18 @@ const { execSync } = require('child_process');
 // together (see CLAUDE.md), never one alone.
 const SHERPA_ONNX_VERSION = '1.13.4';
 
-/** The speech model files SherpaOnnxModule.kt loads. Keep the two lists in step. */
-const WHISPER_FILES = ['base.en-encoder.int8.onnx', 'base.en-decoder.int8.onnx', 'base.en-tokens.txt'];
+// English voice search: TinyASR (Apache 2.0, trained on YODAS, CC BY 3.0) and
+// the Silero speech detector (MIT), from TinyASR's own repository. They come
+// gzipped; the SHA-256 is of the file as it goes into the APK. A newer model
+// may need a newer library: change `rev` in android/tinyasr/Cargo.toml too.
+const TINYASR_REVISION = '688bb321efd4609a4ff1378647faba0a6ce4e48e';
+const TINYASR_BASE = `https://huggingface.co/TelegramMessenger/TinyASR/resolve/${TINYASR_REVISION}/models`;
+const TINYASR_DIR = path.join(__dirname, 'android', 'app', 'src', 'main', 'assets', 'models', 'tinyasr');
+/** The files TinyAsr.kt loads. Keep the two lists in step. */
+const TINYASR_DOWNLOADS = [
+    { name: 'en-ru-uk.tzf', url: `${TINYASR_BASE}/en-ru-uk.tzf.gz`, sha256: '78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69' },
+    { name: 'silero_vad.onnx', url: `${TINYASR_BASE}/silero_vad.onnx.gz`, sha256: 'f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31' },
+];
 
 // Hindi voice search: indic-lekhan by Henil1 (CC BY 4.0, trained on AI4Bharat's
 // IndicVoices, Kathbath and Shrutilipi, also CC BY 4.0). One revision, with the
@@ -73,18 +85,12 @@ const MODELS = [
         type: 'file',
     },
     {
-        name: 'Whisper Base EN (INT8) — STT',
-        url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-base.en.tar.bz2',
-        extractTo: path.join(__dirname, 'android', 'app', 'src', 'main', 'assets', 'models', 'whisper'),
-        type: 'archive',
-        // Everything in this folder goes into the APK. The archive also holds
-        // the float32 models (292 MB) and sample recordings, which the app
-        // never opens: SherpaOnnxModule.kt loads exactly these three files.
-        keep: WHISPER_FILES,
+        name: 'TinyASR English (INT4) and the Silero speech detector — English STT',
+        prepare: prepareTinyAsr,
     },
     {
         name: 'indic-lekhan Hindi streaming (INT8, 640 ms) — Hindi STT',
-        type: 'hindi',
+        prepare: prepareHindiModel,
     },
     // The photo search model (Meta's PE-Core-S16, Apache 2.0) isn't downloaded
     // here: `python scripts/export_photo_model.py` makes it and puts it in
@@ -279,14 +285,44 @@ function sha256Of(file) {
     return require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 }
 
+/** Deletes `file` and throws unless its SHA-256 is the expected one. */
+function checkSum(file, sha256) {
+    const got = sha256Of(file);
+    if (got !== sha256) {
+        fs.rmSync(file, { force: true });
+        throw new Error(`${path.basename(file)} is not the expected file (SHA-256 ${got}, expected ${sha256})`);
+    }
+}
+
 /** Downloads `url` to `dest` and checks its SHA-256; a wrong file is deleted, never kept. */
 async function downloadChecked(url, dest, sha256) {
     await downloadFile(url, dest);
-    const got = sha256Of(dest);
-    if (got !== sha256) {
-        fs.rmSync(dest, { force: true });
-        throw new Error(`${path.basename(dest)} is not the expected file (SHA-256 ${got}, expected ${sha256})`);
+    checkSum(dest, sha256);
+}
+
+/** Downloads a gzipped file and unpacks it to `dest`; a wrong file is deleted, never kept. */
+async function downloadUnpacked(url, dest, sha256) {
+    const packed = `${dest}.gz`;
+    try {
+        await downloadFile(url, packed);
+        fs.writeFileSync(dest, zlib.gunzipSync(fs.readFileSync(packed)));
+    } finally {
+        fs.rmSync(packed, { force: true });
     }
+    checkSum(dest, sha256);
+}
+
+/** The English speech model: TinyASR's model and its speech detector. */
+async function prepareTinyAsr(dir = TINYASR_DIR) {
+    ensureDir(dir);
+    for (const file of TINYASR_DOWNLOADS) {
+        const dest = path.join(dir, file.name);
+        if (fs.existsSync(dest) && sha256Of(dest) === file.sha256) continue;
+        console.log(`  Downloading ${file.name}`);
+        await downloadUnpacked(file.url, dest, file.sha256);
+    }
+    const { removed, bytes } = pruneToKeepList(dir, TINYASR_DOWNLOADS.map((f) => f.name));
+    if (removed.length > 0) console.log(`  🧹 Removed ${removed.join(', ')} (${(bytes / 1024).toFixed(0)} KB)`);
 }
 
 /** The Hindi speech model: the four model files, bpe.vocab made from bpe.model, and the CC BY notice. */
@@ -374,8 +410,8 @@ async function main() {
     for (const model of MODELS) {
         console.log(`📦 ${model.name}`);
 
-        if (model.type === 'hindi') {
-            await prepareHindiModel();
+        if (model.prepare) {
+            await model.prepare();
             console.log('  ✅ Done\n');
             continue;
         }
@@ -449,6 +485,7 @@ if (require.main === module) {
 }
 
 module.exports = {
-    SHERPA_ONNX_VERSION, WHISPER_FILES, HINDI_FILES, HINDI_DOWNLOADS, HINDI_REVISION,
-    removeOtherSherpaAars, hasAllFiles, pruneToKeepList, sentencePieces, bpeVocabText, sha256Of, prepareHindiModel,
+    SHERPA_ONNX_VERSION, TINYASR_DOWNLOADS, HINDI_FILES, HINDI_DOWNLOADS, HINDI_REVISION,
+    removeOtherSherpaAars, hasAllFiles, pruneToKeepList, sentencePieces, bpeVocabText, sha256Of,
+    downloadUnpacked, prepareTinyAsr, prepareHindiModel,
 };

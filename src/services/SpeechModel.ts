@@ -1,12 +1,11 @@
 /**
  * SpeechModel — loads the on-device speech model when voice search is first
- * used, not at every app start, in the app's language: Whisper for English
- * (about 160 MB), the small Hindi model for Hindi (about 28 MB). Asking for
+ * used, not at every app start, in the app's language: TinyASR for English
+ * (about 38 MB), the small Hindi model for Hindi (about 28 MB). Asking for
  * the other language frees the first (one model in memory at a time).
  *
- * Whisper is about 160 MB of weights. Loading it 3 seconds after every
- * start held that memory for the whole session, on phones with 2–3 GB of RAM,
- * even for people who never tap the mic. Now:
+ * Loaded at every start, a model would hold its memory for the whole session,
+ * on phones with 2–3 GB of RAM, even for people who never tap the mic. So:
  *
  * - `ensureSpeechModel(lang)` loads it on the first tap on the mic (one load
  *   at a time, however many callers) and resolves true once voice search can
@@ -14,8 +13,9 @@
  * - Someone who has used voice search before gets it loaded shortly after
  *   start, as before, so their mic answers at once (`warmUpForVoiceUsers`).
  * - While it is loaded, indexing frees its own models and waits
- *   (ModelMemory.holdForSpeech): Whisper on top of the photo readers took the
- *   app to 1.15 GB on a phone. When indexing is waiting for it, the model is
+ *   (ModelMemory.holdForSpeech): Whisper, the first English model, took the
+ *   app to 1.15 GB on top of the photo readers. TinyASR is far smaller, but a
+ *   phone hasn't measured it yet. When indexing is waiting for it, the model is
  *   freed a minute after the last voice search instead of five, and at once
  *   when Android says memory is low (never mid-recording).
  *
@@ -38,9 +38,9 @@ export type VoiceLanguage = 'en' | 'hi';
 export const VOICE_USED_KEY = 'pinpointer.voice.used';
 
 /**
- * The model is freed after this long without voice search: Whisper took the
- * app from 621 MB to 1,151 MB on a phone and never gave it back. The next tap
- * on the mic loads it again (about 4 s, "Getting voice search ready…").
+ * The model is freed after this long without voice search, so its memory isn't
+ * held for good. The next tap on the mic loads it again ("Getting voice search
+ * ready…").
  */
 export const SPEECH_IDLE_UNLOAD_MS = 5 * 60 * 1000;
 /** …and after this long when indexing is waiting for the memory it holds. */
@@ -155,7 +155,7 @@ export const ensureSpeechModel = (lang: VoiceLanguage = 'en'): Promise<boolean> 
     try {
       // Indexing lets go of its models first, so they and this one are never loaded together.
       await holdForSpeech(true);
-      AppLogger.info('SpeechModel', `Loading the speech model (${lang === 'hi' ? 'Hindi' : 'Whisper Base'})...`);
+      AppLogger.info('SpeechModel', `Loading the speech model (${lang === 'hi' ? 'Hindi' : 'English'})...`);
       await NativeModules.SherpaOnnxModule.initSTT(lang);
       loadedLang = lang;
       setState('ready');

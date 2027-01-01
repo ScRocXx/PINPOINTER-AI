@@ -19,8 +19,8 @@ const { SherpaOnnxModule } = NativeModules;
 const sherpaEmitter = new NativeEventEmitter(SherpaOnnxModule);
 
 /**
- * useVoiceRecording — handles mic recording and STT via sherpa-onnx, in the
- * app's language: Whisper for English, the small Hindi model for Hindi.
+ * useVoiceRecording — handles mic recording and STT (SherpaOnnxModule), in the
+ * app's language: TinyASR for English, the small Hindi model for Hindi.
  * 100% offline. No internet needed. No Google dependency.
  *
  * The speech model is loaded on the first tap on the mic (`isModelLoading`

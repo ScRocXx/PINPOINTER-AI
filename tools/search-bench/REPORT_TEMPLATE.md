@@ -23,7 +23,7 @@ starts from these files.
 | Phone | model, Android version, RAM, free storage, CPU (`bench.js check` / `device.json`) |
 | Laptop | OS, Node, adb version |
 | App build | commit, APK file name and size, release + bench flag |
-| Models in the APK | CLIP vision, CLIP text, vocab, Whisper, Hindi (sizes) |
+| Models in the APK | CLIP vision, CLIP text, vocab, TinyASR, Hindi (sizes) |
 | Owner's gallery | photos, screenshots, PDFs (counts only) |
 | Test gallery | seed, sizes (`meta.json`), COCO photos used |
 | Permissions | what was granted and how, what needed taps |
