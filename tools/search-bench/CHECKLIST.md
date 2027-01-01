@@ -21,8 +21,8 @@ for fails. Claude keeps them in `out/device/checklist-results.md`.
 |---|---|---|---|---|
 | A1 | Fresh install starts | `pm clear`, open the app | Welcome step shows in under 3 s, no crash (`logcat` has no `FATAL`) | 🤖 |
 | A2 | Cold start time | `am start -W` ×5 after force-stop | Median TotalTime under 2 s on a 2–3 GB phone | 🤖 |
-| A3 | APK size | size of `app-release.apk` per ABI | Recorded; CLIP + Whisper + Hindi model inside; no x86 libraries in the phone build | 🤖 |
-| A4 | Native libraries load | open search (CLIP text), tap mic (sherpa-onnx) | No `UnsatisfiedLinkError` / `dlopen` errors in logcat (one ONNX Runtime for both) | 🤖 |
+| A3 | APK size | size of `app-release.apk` per ABI | Recorded; photo model + TinyASR + Hindi model inside, no `models/whisper`; no x86 libraries in the phone build | 🤖 |
+| A4 | Native libraries load | open search (CLIP text), tap the mic in English (TinyASR), then in Hindi (sherpa-onnx) | No `UnsatisfiedLinkError` / `dlopen` errors in logcat (one ONNX Runtime for both) | 🤖 |
 | A5 | Release build keeps native classes | same as A4 on release | Voice and photo search work (R8 did not strip JNI classes) | 🤖 |
 | A6 | Update over an old version | install previous release, index a few photos, install new over it | No first-run steps; old results still found; migrations 1–4 ran (`PRAGMA user_version` = 4) | 🤖 |
 | A7 | Portrait only | rotate the phone | Stays portrait | 🖐 |
@@ -173,8 +173,9 @@ Run `node device/bench.js search`. Report: `out/device/results.report.md`
 | G9 | Cancel | tap cancel while listening | Stops, no search | 🤖 |
 | G10 | From every tab | tap mic on Photos, Papers, Settings | Goes to Home and listens | 🤖 |
 | G11 | Switch language | English → Hindi, tap mic | Hindi model loads, English one freed (memory drops) | 🤖 |
-| G12 | Memory with voice | `dumpsys meminfo` before/after Whisper loads | Recorded (Whisper ~160 MB, Hindi ~28 MB) | 🤖 |
+| G12 | Memory with voice | `dumpsys meminfo` before/after the model loads, in English and in Hindi | Recorded (on a computer TinyASR added 53 MB, 99 MB at most while it listened; Whisper took the Oppo to 746 MB) | 🤖 |
 | G13 | Older voices, slow speech | someone 60+ tries G3/G4 | Note what fails | 🖐 |
+| G14 | Voice speed | `adb logcat -s SherpaOnnxModule` during G2–G4 | Recorded: ms to load (Whisper: 3.9 s on the Redmi, 5.6 s on the Oppo) and ms to hear each recording; words show within 1 s of a short search | 🤖 |
 
 ## H. Photos tab (`gallery`)
 

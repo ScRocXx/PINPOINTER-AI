@@ -99,7 +99,7 @@ Lightning-fast, fully offline search engine:
 ### 🎙️ **Voice Intelligence**
 
 - 🗣️ **Voice Search**: Speak your query and it is transcribed on the device (no internet required)
-- 🧠 Powered by sherpa-onnx: Whisper base.en for English, indic-lekhan for Hindi
+- 🧠 Powered by TinyASR for English and indic-lekhan (on sherpa-onnx) for Hindi
 - ✅ Fully offline, hands-free search
 
 ---
@@ -141,7 +141,7 @@ Lightning-fast, fully offline search engine:
 | **ML/AI** | Google ML Kit, Meta PE-Core-S16 (int8, Apache 2.0) on ONNX Runtime |
 | **OCR** | ML Kit Latin + Devanagari |
 | **Search** | FTS5 + vector search, Soundex and Indian-language sound keys |
-| **Speech** | On-device speech-to-text with sherpa-onnx (Whisper base.en, indic-lekhan for Hindi) |
+| **Speech** | On-device speech-to-text: TinyASR for English, indic-lekhan on sherpa-onnx for Hindi |
 
 ---
 
@@ -163,7 +163,7 @@ Android is the only supported platform.
    cd PINPOINTER-AI
    ```
 
-2. **Install dependencies** (this also downloads the speech model):
+2. **Install dependencies** (this also downloads the speech models):
    ```bash
    npm install
    ```

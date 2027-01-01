@@ -12,7 +12,7 @@ import { useStrings } from '../i18n/LanguageContext';
  * ModelService — the state of the on-device speech model, for the screens
  * that show it (Settings, the voice and photo search sheet).
  *
- * The speech models ship in the APK (download-models.js): Whisper for English,
+ * The speech models ship in the APK (download-models.js): TinyASR for English,
  * a small Hindi model for Hindi. The one for the app's language is loaded into
  * memory when voice search is first used; people who have used voice search
  * before get it loaded shortly after start (see services/SpeechModel.ts).

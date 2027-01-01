@@ -1,0 +1,26 @@
+# PinPointer's bridge between TinyAsr.kt and the TinyASR speech library (English voice search).
+# Not part of the Gradle build: build.sh makes the libraries in ../app/src/main/jniLibs, which are in git.
+[package]
+name = "pinpointer-tinyasr"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+name = "pinpointer_tinyasr"
+crate-type = ["cdylib"]
+
+[dependencies]
+# Pinned to one commit: crates.io still has 0.1.0 from before the change to Apache 2.0 (it was GPL).
+tinyasr = { git = "https://github.com/dkaraush/tinyasr", rev = "82df8aaa266baacd80f54f80459028dd24e55b31" }
+# Only type definitions of the Java Native Interface; no dependencies of its own.
+jni-sys = "=0.3.0"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+# TinyASR itself builds with "abort". Here a bug in it must become an error in Kotlin, not a crash of the app.
+panic = "unwind"

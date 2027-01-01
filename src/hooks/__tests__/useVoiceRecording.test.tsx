@@ -580,7 +580,7 @@ describe('useVoiceRecording — startListening', () => {
         expect(startRecognition).toHaveBeenCalledTimes(1);
     });
 
-    test('in a Hindi app the mic loads the Hindi model; back in English, Whisper', async () => {
+    test('in a Hindi app the mic loads the Hindi model; back in English, the English one', async () => {
         setOS('android');
         mockPermission(PermissionsAndroid.RESULTS.GRANTED);
         mockVibrate();

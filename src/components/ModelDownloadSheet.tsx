@@ -13,8 +13,8 @@ interface Props {
 
 /**
  * Voice and photo search, in plain words: whether each on-phone helper
- * works right now, and the one fix when it doesn't. Whisper (voice) ships
- * inside the app and is loaded at the first tap on the mic; the CLIP models ("search by what's
+ * works right now, and the one fix when it doesn't. The voice models ship
+ * inside the app and one is loaded at the first tap on the mic; the CLIP models ("search by what's
  * in a photo") are in some builds only, and word search works without them.
  * Opened from Settings.
  *

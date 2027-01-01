@@ -83,7 +83,7 @@ describe('ensureSpeechModel', () => {
   });
 });
 
-describe('idle unload (Whisper held ~530 MB for good on the phone run)', () => {
+describe('idle unload (a loaded model must not hold its memory for good)', () => {
   const releaseSTT = NativeModules.SherpaOnnxModule.releaseSTT as jest.Mock;
 
   beforeEach(() => {
@@ -235,7 +235,7 @@ describe('voiceStatusOf', () => {
 });
 
 describe('the app language picks the model', () => {
-  test('English loads Whisper, Hindi loads the Hindi model', async () => {
+  test('English loads the English model, Hindi the Hindi one', async () => {
     expect(await ensureSpeechModel()).toBe(true);
     expect(initSTT).toHaveBeenLastCalledWith('en');
     expect(isSpeechModelReady('en')).toBe(true);
@@ -268,7 +268,7 @@ describe('the app language picks the model', () => {
     expect(isSpeechModelReady('hi')).toBe(true);
   });
 
-  test('the Hindi model gets the person\'s words after it loads; Whisper does not', async () => {
+  test('the Hindi model gets the person\'s words after it loads; the English one does not', async () => {
     await ensureSpeechModel('en');
     await Promise.resolve();
     expect(setHotwords).not.toHaveBeenCalled();

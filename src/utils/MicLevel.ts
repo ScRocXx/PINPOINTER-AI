@@ -54,7 +54,7 @@ export interface SilenceDetector {
 /**
  * Decides when listening ends on its own, so people don't have to find the
  * stop button: a pause after speaking means "stop" (read the words), nothing
- * said at all means "cancel" (Whisper would only invent words from silence),
+ * said at all means "cancel" (there is nothing to search for),
  * and the time limit stops it. Tapping stop still works any time.
  */
 export const createSilenceDetector = (

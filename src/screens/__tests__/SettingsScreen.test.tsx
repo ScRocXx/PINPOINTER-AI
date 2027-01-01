@@ -69,6 +69,7 @@ describe('SettingsScreen', () => {
     expect(screen.getByText(en['settings.credits'])).toBeTruthy();
     expect(screen.getByText(en['settings.creditsBody'])).toBeTruthy();
     expect(en['settings.creditsBody']).toMatch(/indic-lekhan.*CC BY 4\.0/);
+    expect(en['settings.creditsBody']).toMatch(/TinyASR \(Telegram, Apache 2\.0\), trained on YODAS \(CC BY 3\.0\), with Silero VAD \(MIT\)/);
     expect(en['settings.creditsBody']).toMatch(/Perception Encoder \(Meta, Apache 2\.0\)/);
   });
 

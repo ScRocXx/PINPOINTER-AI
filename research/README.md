@@ -274,6 +274,8 @@ Kathbath and Shrutilipi). The APK grows by about 28.5 MB. Only one model is in
 memory at a time; switching the app's language loads the other on the next tap
 on the mic and frees the first.
 
+(English has since moved from Whisper to TinyASR: CLAUDE.md, "Voice".)
+
 **What people notice.** In a Hindi app, the mic understands Hindi ("बिजली का
 बिल", "पिछले महीने का बिजली बिल"), and words from the person's own papers, like
 a company name, are listened for.
