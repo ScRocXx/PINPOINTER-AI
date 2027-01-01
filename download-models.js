@@ -10,8 +10,8 @@
  *      against SHA-256 sums. Its bpe.vocab (for hotwords) is made here from
  *      the model's bpe.model.
  *
- * The MobileCLIP2-S0 models are not downloaded: scripts/export_mobileclip.py
- * makes them.
+ * The photo search model is not downloaded: scripts/export_photo_model.py
+ * makes it.
  * 
  * Models are placed into android/app/src/main/assets/models/
  * AAR is placed into android/app/libs/
@@ -86,27 +86,9 @@ const MODELS = [
         name: 'indic-lekhan Hindi streaming (INT8, 640 ms) — Hindi STT',
         type: 'hindi',
     },
-    // MobileCLIP2-S0 models are exported via scripts/export_mobileclip.py
-    // and placed manually into android/app/src/main/assets/models/clip/
-    // (App has no internet permission — all models bundled in APK)
-    // {
-    //     name: 'MobileCLIP2-S0 Vision Encoder (INT8)',
-    //     url: 'https://huggingface.co/ppointer/mobileclip2-s0-onnx/resolve/main/vision_encoder_int8.onnx',
-    //     dest: path.join(__dirname, 'android', 'app', 'src', 'main', 'assets', 'models', 'clip', 'vision_encoder.onnx'),
-    //     type: 'file',
-    // },
-    // {
-    //     name: 'MobileCLIP2-S0 Text Encoder (INT8)',
-    //     url: 'https://huggingface.co/ppointer/mobileclip2-s0-onnx/resolve/main/text_encoder_int8.onnx',
-    //     dest: path.join(__dirname, 'android', 'app', 'src', 'main', 'assets', 'models', 'clip', 'text_encoder.onnx'),
-    //     type: 'file',
-    // },
-    // {
-    //     name: 'OpenCLIP BPE Vocabulary',
-    //     url: 'https://huggingface.co/ppointer/mobileclip2-s0-onnx/resolve/main/bpe_simple_vocab_16e6.txt',
-    //     dest: path.join(__dirname, 'android', 'app', 'src', 'main', 'assets', 'models', 'clip', 'bpe_simple_vocab_16e6.txt'),
-    //     type: 'file',
-    // },
+    // The photo search model (Meta's PE-Core-S16, Apache 2.0) isn't downloaded
+    // here: `python scripts/export_photo_model.py` makes it and puts it in
+    // android/app/src/main/assets/models/photo/.
     // TTS models removed — not needed for Pinpointer's search flow.
     // Uncomment to re-enable TTS (adds ~155 MB to APK):
     // {

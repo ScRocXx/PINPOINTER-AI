@@ -300,9 +300,9 @@ describe('searchDocumentsAsync — photos that look like the query', () => {
 
   test('when every photo is about as close as the others, none is shown', async () => {
     // Nonsense text sits close to all photos alike: each one here is inside
-    // the old fixed limit, and none stands out.
-    for (let i = 0; i < MIN_PHOTOS_FOR_STAND_OUT + 4; i++) addPhoto(`same${i}`, 0.25 + i * 0.001, 2 + i);
-    expect(Math.sqrt(2 - 2 * 0.25)).toBeLessThan(MAX_VECTOR_DISTANCE);
+    // the fixed limit, and none stands out.
+    for (let i = 0; i < MIN_PHOTOS_FOR_STAND_OUT + 4; i++) addPhoto(`same${i}`, 0.29 + i * 0.001, 2 + i);
+    expect(Math.sqrt(2 - 2 * 0.29)).toBeLessThan(MAX_VECTOR_DISTANCE);
     expect(await searchDocumentsAsync('hzjsbsjd', QUERY)).toEqual([]);
   });
 

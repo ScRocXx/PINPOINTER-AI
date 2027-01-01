@@ -36,8 +36,8 @@ describe('migration 8', () => {
 
     setupDatabase();
 
-    expect(SCHEMA_VERSION).toBe(8);
-    expect(getSchemaVersion()).toBe(8);
+    expect(SCHEMA_VERSION).toBe(9);
+    expect(getSchemaVersion()).toBe(9);
     expect(statements.some((q) => /^CREATE TABLE IF NOT EXISTS indexing_state \( key TEXT PRIMARY KEY, value TEXT NOT NULL/.test(q))).toBe(true);
   });
 
