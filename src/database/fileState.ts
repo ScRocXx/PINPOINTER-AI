@@ -17,11 +17,11 @@ import { AppLogger } from '../utils/AppLogger';
 import { getDb, isVecAvailable } from './connection';
 
 /**
- * Bump when the image encoder changes, so old vectors get re-encoded.
- * '-q2': the export that keeps most convolutions FP32 (scripts/export_mobileclip.py,
- * ~28 MB). Vectors from the older all-INT8 export (~12 MB) were close to noise.
+ * Bump when the image encoder changes, so old vectors get re-encoded, and add
+ * a migration that empties vec_index: two models' vectors can't be compared.
+ * This is Meta's PE-Core-S16 at 256 px (scripts/export_photo_model.py).
  */
-export const CURRENT_EMBED_MODEL = 'mobileclip2-s0-q2';
+export const CURRENT_EMBED_MODEL = 'pe-core-s16-256';
 
 /** A file that failed this many times is left alone until it changes on disk. */
 export const MAX_ATTEMPTS = 3;

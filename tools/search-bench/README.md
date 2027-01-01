@@ -89,8 +89,8 @@ cat tools/search-bench/out/inspect.txt
 
 Needs: a computer with Node and `adb` (Android platform-tools), the phone with
 USB debugging on (Xiaomi/Redmi/POCO: also "Install via USB" and "USB debugging
-(Security settings)"), about 1.5 GB free on the phone, the CLIP models in
-`android/app/src/main/assets/models/clip/` (else photo search is off and the
+(Security settings)"), about 1.5 GB free on the phone, the photo model in
+`android/app/src/main/assets/models/photo/` (else photo search is off and the
 picture searches score zero), and the Android build set up (JDK 17, SDK).
 
 ```bash

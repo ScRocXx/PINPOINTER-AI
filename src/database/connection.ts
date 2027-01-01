@@ -388,6 +388,21 @@ const MIGRATIONS: Migration[] = [
       `);
     },
   },
+  {
+    version: 9,
+    name: 'new photo search model (PE-Core)',
+    // Vectors from another model can't be compared with the new one's, and
+    // photos that used up their tries on the old model deserve new ones. Only
+    // the photo-search stage starts again: the words stay.
+    up: () => {
+      const db = getDb();
+      if (_vecAvailable) db.executeSync('DELETE FROM vec_index;');
+      db.executeSync(`
+        UPDATE files SET embed_status = 'pending', embed_model = NULL, attempts = 0, last_error = NULL
+        WHERE kind = 'IMAGE' AND ocr_status = 'done' AND embed_status IN ('done', 'failed');
+      `);
+    },
+  },
 ];
 
 /** The schema version this build expects. */

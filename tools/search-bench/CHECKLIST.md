@@ -270,13 +270,13 @@ numbers come from your photos, not made-up ones.
 | N4 | Picture searches are right | dog, cat, car, cake, temple, flowers, food, beach, baby, selfie, mountain, bike, cow, elephant, wedding, birthday, festival lights | Of the look-alikes in the top 10, at least 8 right (judged on your photos) | 🤖 |
 | N5 | Hindi and Hinglish picture words | कुत्ता, kutta, mandir, मंदिर, khana, phool, gaadi, शादी | Known words reach CLIP in English and work like N4; unknown Hindi is skipped (no look-alikes); unknown Hinglish ("kutta") sent to CLIP as-is: what comes back? | 🤖 |
 | N6 | How many photos CLIP adds | every search | Look-alikes per search: median and max; searches that hit the 50 cap | 🤖 |
-| N7 | The cutoff (`STAND_OUT_GAP` 0.12) | sweep 0.04–0.24 from the recorded distances | A value where N1 = 0 and N4 precision ≥ 80% with the most right photos kept; write it in `vectors.ts` | 🤖 |
+| N7 | The cutoff (`STAND_OUT_GAP` 0.09) | sweep 0.04–0.24 from the recorded distances | A value where N1 = 0 and N4 precision ≥ 80% with the most right photos kept; write it in `vectors.ts` | 🤖 |
 | N8 | Your gallery's make-up | look at the far distance per search on your phone vs the test gallery | The 90th-percentile yardstick behaves on a gallery that is mostly screenshots / mostly people / mostly papers | 🤖 |
 | N9 | Look-alikes of papers | "bill", "aadhaar card", "medicine" | CLIP adds photos of papers that are the right kind, not every white rectangle | 🤖 |
 | N10 | People photos | "family photo", "baby", "selfie", Family tile | Group photos, not every photo with a person; Family tile count sensible | 🤖 |
 | N11 | Festivals | "Diwali 2024", "holi photos" (CLIP sees "diwali lamps and lights") | Lights and colours photos lead; photos of papers from that week don't | 🤖 |
 | N12 | Near-duplicates | 10 burst shots of one scene | Don't fill the whole top 10 | 🤖 |
 | N13 | What CLIP is shown | `clipText` for every search | No filler ("ka", doubled "bill"), no names/numbers that only confuse it | 🤖 |
-| N14 | Small gallery | phone with fewer than 20 photos | Fixed limit 1.26 behaves (no flood) | 🤖 |
+| N14 | Small gallery | phone with fewer than 20 photos | Fixed limit 1.195 behaves (no flood) | 🤖 |
 | N15 | Merge order | word search with many matches | First 11 rows are word matches, then one look-alike per two words (RANK_K 10); check it reads well | 🤖 + 🖐 |
 | N16 | Speed of the look-alike scan | 10,000 vectors | Scan time per search (ms) on your phone; typing stays smooth while it runs | 🤖 |

@@ -15,7 +15,8 @@ import java.io.InputStreamReader
  */
 class BPETokenizer(context: Context) {
     companion object {
-        private const val CONTEXT_LENGTH = 77
+        // PE-Core reads 32 word pieces (OpenAI's CLIP read 77).
+        private const val CONTEXT_LENGTH = 32
         private const val NUM_MERGES = 49152 - 256 - 2
         private const val SOT = "<|startoftext|>"
         private const val EOT = "<|endoftext|>"
@@ -34,7 +35,7 @@ class BPETokenizer(context: Context) {
         for ((_, ch) in byteOrder) vocab.add(ch)
         for ((_, ch) in byteOrder) vocab.add("$ch</w>")
 
-        context.assets.open("models/clip/bpe_simple_vocab_16e6.txt").use { stream ->
+        context.assets.open("models/photo/bpe_simple_vocab_16e6.txt").use { stream ->
             val reader = BufferedReader(InputStreamReader(stream, Charsets.UTF_8))
             reader.readLine() // header: "bpe_simple_vocab_16e6.txt#version: 0.2"
             var rank = 0

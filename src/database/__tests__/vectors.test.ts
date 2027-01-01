@@ -294,8 +294,8 @@ describe('findLookAlikesAsync', () => {
   });
 
   test('photos all about as close as each other give nothing, even inside the fixed limit', async () => {
-    for (let i = 0; i < 30; i++) indexEmbedding(100 + i, atCosine(0.26 + i * 0.001, 2 + i));
-    expect(distanceAt(0.26)).toBeLessThan(MAX_VECTOR_DISTANCE);
+    for (let i = 0; i < 30; i++) indexEmbedding(100 + i, atCosine(0.29 + i * 0.001, 2 + i));
+    expect(distanceAt(0.29)).toBeLessThan(MAX_VECTOR_DISTANCE);
     expect(await findLookAlikesAsync(query)).toEqual([]);
   });
 
@@ -313,7 +313,7 @@ describe('findLookAlikesAsync', () => {
   });
 
   test('falls back to the fixed limit when the far distance cannot be read', async () => {
-    for (let i = 0; i < 30; i++) indexEmbedding(100 + i, atCosine(0.26, 2 + i));
+    for (let i = 0; i < 30; i++) indexEmbedding(100 + i, atCosine(0.3, 2 + i));
     const db = connectionModule.getReadDb();
     const real = db.execute.bind(db);
     jest.spyOn(db, 'execute').mockImplementation(((sql: string, params?: unknown[]) => {

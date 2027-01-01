@@ -12,12 +12,13 @@ import java.nio.FloatBuffer
 import java.nio.LongBuffer
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * MobileCLIP image/text encoders (ONNX Runtime).
+ * Photo search: turns photos and words into vectors that can be compared
+ * (ONNX Runtime). The model is Meta's PE-Core-S16 at 256 px, Apache 2.0, made by
+ * scripts/export_photo_model.py. The class keeps the name of its first model,
+ * Apple's MobileCLIP, whose licence doesn't allow use in a product.
  *
  * Threading: React Native runs every @ReactMethod of every native module on one
  * shared "native modules" thread. Running CLIP there made search queries wait
@@ -36,8 +37,8 @@ class MobileCLIPModule(reactContext: ReactApplicationContext) : ReactContextBase
 
     companion object {
         private const val TAG = "MobileCLIP"
-        private const val VISION_MODEL = "models/clip/vision_encoder_int8.onnx"
-        private const val TEXT_MODEL = "models/clip/text_encoder_int8.onnx"
+        private const val VISION_MODEL = "models/photo/image_encoder_int8.onnx"
+        private const val TEXT_MODEL = "models/photo/text_encoder_int8.onnx"
         private const val IMAGE_SIZE = 256
     }
 
@@ -112,8 +113,9 @@ class MobileCLIPModule(reactContext: ReactApplicationContext) : ReactContextBase
         }
 
     /**
-     * Decode at reduced resolution, resize the short edge to 256 and centre-crop
-     * to 256x256, as the model's preprocessor_config.json specifies.
+     * Decode at reduced resolution and squash the whole photo to 256x256, as the
+     * model was trained. Nothing is cropped, so a long bill or a tall screenshot
+     * is seen from top to bottom.
      */
     private fun loadSquareBitmap(path: String): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -127,15 +129,9 @@ class MobileCLIPModule(reactContext: ReactApplicationContext) : ReactContextBase
         val decoded = decode(path, BitmapFactory.Options().apply { inSampleSize = sample })
             ?: return null
 
-        val scale = IMAGE_SIZE.toFloat() / minOf(decoded.width, decoded.height)
-        val w = max(IMAGE_SIZE, (decoded.width * scale).roundToInt())
-        val h = max(IMAGE_SIZE, (decoded.height * scale).roundToInt())
-        val scaled = Bitmap.createScaledBitmap(decoded, w, h, true)
-        if (scaled !== decoded) decoded.recycle()
-
-        val cropped = Bitmap.createBitmap(scaled, (w - IMAGE_SIZE) / 2, (h - IMAGE_SIZE) / 2, IMAGE_SIZE, IMAGE_SIZE)
-        if (cropped !== scaled) scaled.recycle()
-        return cropped
+        val square = Bitmap.createScaledBitmap(decoded, IMAGE_SIZE, IMAGE_SIZE, true)
+        if (square !== decoded) decoded.recycle()
+        return square
     }
 
     @ReactMethod
@@ -154,7 +150,7 @@ class MobileCLIPModule(reactContext: ReactApplicationContext) : ReactContextBase
                     return@execute
                 }
 
-                // preprocessor_config.json: mean=[0,0,0], std=[1,1,1] → pixels in 0..1
+                // Plain 0..1 pixels: the model file does its own normalisation.
                 val plane = IMAGE_SIZE * IMAGE_SIZE
                 val pixels = IntArray(plane)
                 bitmap.getPixels(pixels, 0, IMAGE_SIZE, 0, 0, IMAGE_SIZE, IMAGE_SIZE)

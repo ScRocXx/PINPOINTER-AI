@@ -434,6 +434,15 @@ class MockDB {
       for (const f of this.files.values()) if (f.kind === params[0] && f.ocr_status !== 'pending') cnt++;
       return { rows: [{ cnt }] };
     }
+    // Migration 9: photo search starts again for photos whose words are done
+    if (/^UPDATE files SET embed_status = 'pending', embed_model = NULL, attempts = 0, last_error = NULL WHERE kind = 'IMAGE' AND ocr_status = 'done' AND embed_status IN \('done', 'failed'\)/i.test(q)) {
+      for (const f of this.files.values()) {
+        if (f.kind === 'IMAGE' && f.ocr_status === 'done' && ['done', 'failed'].includes(f.embed_status)) {
+          Object.assign(f, { embed_status: 'pending', embed_model: null, attempts: 0, last_error: null });
+        }
+      }
+      return { rows: [] };
+    }
     if (/^DELETE FROM files\s*;?\s*$/i.test(q)) {
       this.files = new Map();
       return { rows: [] };

@@ -8,36 +8,38 @@ import { CURRENT_EMBED_MODEL, MAX_ATTEMPTS } from './fileState';
 // ─── Which photos count as "looks like the query" ──────────────────────────
 // vec_index uses L2 distance on unit vectors, so distance = sqrt(2 - 2·cosine).
 //
-// One fixed limit can't do this job. Measured with the app's INT8 MobileCLIP2
-// models on 1,000 everyday photos plus 300 screenshots:
-//   - nonsense ("hzjsbsjd") sits close to every photo (average distance
-//     ~1.27), so a limit of 1.26 let a median of 150 photos through;
-//   - real words sit further from everything (average ~1.33-1.40), so the
-//     same limit rejected every match for "food" and "glasses".
+// One fixed limit can't do this job: how close a right photo sits depends on
+// the word. With this model (PE-Core-S16) ten giraffes lie within 1.14 of
+// "giraffe", while the tenth photo of food lies at 1.20 and of a house at 1.22,
+// where nonsense ("blorvex") already starts to bring photos.
 // What separates a match is how far it stands out from the photos that
 // clearly don't match THIS query. The yardstick is the query's distance to
 // the 90th-percentile photo (a far one, but not an outlier); a photo counts
-// only if it is STAND_OUT_GAP closer than that. On the sample this showed a
-// photo for 3 of 200 nonsense strings (one photo each) and kept precision
-// and recall for real words at or above the old limit. A percentile, not the
+// only if it is STAND_OUT_GAP closer than that. A percentile, not the
 // average, so a gallery where most photos match (say, mostly family photos)
 // still finds them.
-// Tuned on a phone (bench 2026-11-29, 7,866 real photos, 744 judged look-alikes):
-// 0.12 kept 76.5% right with 5 of 14 nonsense searches getting photos; 0.13 is the
-// smallest gap past 80% right (80.8%, 70% of the right photos kept, 3 of 14
-// nonsense, one of them a real giraffe); 0.14 gave 86% but kept only 61%.
+// The gap belongs to the model: the old one (MobileCLIP2) needed 0.13, which
+// here finds only 5% of the right photos. Measured on a computer with the app's
+// INT8 files and 5,000 everyday photos (COCO val2017, January 2027), for 62
+// searches for things / 30 for plain words ("food", "beach"), and 19 nonsense words:
+//   0.08: 87% / 83% of the photos shown are right, 66% / 62% of the right ones found, 3 nonsense words get photos
+//   0.09: 89% / 88% right, 53% / 56% found, 2
+//   0.10: 93% / 92% right, 38% / 45% found, 1
+// Not yet tuned on a phone: the bench records the distances and sweeps the gap
+// (tools/search-bench, CHECKLIST N7).
 // Larger = stricter, fewer look-alikes. Keyboard mash is stopped before CLIP instead.
 export const FAR_PERCENTILE = 0.9;
-export const STAND_OUT_GAP = 0.13;
+export const STAND_OUT_GAP = 0.09;
 
 /** Below this many photos a percentile means little; use the fixed limit. */
 export const MIN_PHOTOS_FOR_STAND_OUT = 20;
 
 /**
- * The fixed limit (cosine ≳ 0.21), used only for very small galleries or
- * when the far photo can't be read.
+ * The fixed limit (cosine ≳ 0.29), used only for very small galleries or
+ * when the far photo can't be read. On the same 5,000 photos it shows 91%
+ * right for things and 89% for plain words. It belongs to the model too.
  */
-export const MAX_VECTOR_DISTANCE = 1.26;
+export const MAX_VECTOR_DISTANCE = 1.195;
 
 /** The furthest a photo may be from the query and still count as a look-alike. */
 export const standOutLimit = (farDistance: number): number => farDistance - STAND_OUT_GAP;

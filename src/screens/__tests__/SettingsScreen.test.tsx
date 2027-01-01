@@ -64,11 +64,12 @@ beforeEach(() => {
 });
 
 describe('SettingsScreen', () => {
-  it('credits the speech models and the font', async () => {
+  it('credits the speech models, the photo model and the font', async () => {
     await renderSettings();
     expect(screen.getByText(en['settings.credits'])).toBeTruthy();
     expect(screen.getByText(en['settings.creditsBody'])).toBeTruthy();
     expect(en['settings.creditsBody']).toMatch(/indic-lekhan.*CC BY 4\.0/);
+    expect(en['settings.creditsBody']).toMatch(/Perception Encoder \(Meta, Apache 2\.0\)/);
   });
 
   it('shows privacy and the version in plain words', async () => {

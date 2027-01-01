@@ -15,8 +15,8 @@ describe('areClipModelsAvailable', () => {
 
   it('is true when both photo search models ship in the app', async () => {
     await expect(areClipModelsAvailable()).resolves.toBe(true);
-    expect(existsAssets).toHaveBeenCalledWith('models/clip/vision_encoder_int8.onnx');
-    expect(existsAssets).toHaveBeenCalledWith('models/clip/text_encoder_int8.onnx');
+    expect(existsAssets).toHaveBeenCalledWith('models/photo/image_encoder_int8.onnx');
+    expect(existsAssets).toHaveBeenCalledWith('models/photo/text_encoder_int8.onnx');
   });
 
   it('is false when one is missing', async () => {
