@@ -119,6 +119,9 @@ graphify-out/
 # Kotlin compiler session files
 android/.kotlin/
 
+# Rust builds of the TinyASR bridge (the libraries it makes, in src/main/jniLibs, are in git)
+android/tinyasr/target/
+
 # sherpa-onnx AAR: fetched by `npm install` (download-models.js)
 android/app/libs/*.aar
 

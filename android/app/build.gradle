@@ -102,10 +102,11 @@ android {
     // Don't compress model files — allows memory-mapping from APK
     // NOTE: aaptOptions is deprecated in AGP 8+; androidResources is the replacement
     aaptOptions {
-        noCompress "onnx", "bin", "txt"
+        noCompress "onnx", "bin", "txt", "tzf"
     }
     androidResources {
-        noCompress += ["onnx", "bin", "txt", "ort"]
+        // "tzf" is TinyASR's model: TinyAsr.kt can only open it uncompressed.
+        noCompress += ["onnx", "bin", "txt", "ort", "tzf"]
         // "clip" is the old photo model (Apple's MobileCLIP), which its licence
         // doesn't allow in an app: a folder left on a build computer must not
         // end up in the APK. The rest is Android's own default list.
